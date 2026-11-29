@@ -1,0 +1,112 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-11-29T00:00:00+00:00",
+    "name": "Horizon",
+    "author": "thekqze@gmail.com",
+    "description": "Horizon — native Minecraft Java Edition 26.3 server in Rust (precompiled binary + 26.3 prepared resources from TheKqze/horizon-server-deploy).",
+    "features": null,
+    "docker_images": {
+        "Debian": "ghcr.io/ptero-eggs/yolks:debian"
+    },
+    "file_denylist": [],
+    "startup": "sh ./horizon-start.sh",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": [\")! For help, type \"]\r\n}",
+        "logs": "{}",
+        "stop": "stop"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\nset -eu\nDIR=\"${HORIZON_INSTALL_DIR:-/mnt/server}\"\nREPO=\"${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}\"\nTAG=\"${HORIZON_VERSION:-nightly}\"\n[ -n \"$TAG\" ] || TAG=nightly\nBIN_ASSET=\"horizon-server-linux-x86_64.tar.gz\"\nRES_ASSET=\"horizon-resources-26.3.tar.gz\"\ndie() { echo \"horizon install: $*\" >&2; exit 1; }\ncommand -v curl >/dev/null || die \"curl is needed\"\ncommand -v tar >/dev/null || die \"tar is needed\"\nmkdir -p \"$DIR\"\ncd \"$DIR\"\nTMP=$(mktemp -d)\ntrap 'rm -rf \"$TMP\"' EXIT\nBASE_URL=\"https://github.com/$REPO/releases/download/$TAG\"\necho \"==> [1/3] Downloading Horizon server binaries ($TAG) from $REPO...\"\ncurl -fL --progress-bar -o \"$TMP/$BIN_ASSET\" \"$BASE_URL/$BIN_ASSET\"\nmkdir -p \"$TMP/x\"\ntar -xzf \"$TMP/$BIN_ASSET\" -C \"$TMP/x\" --strip-components=1\n[ -x \"$TMP/x/horizon-server\" ] || die \"$BIN_ASSET holds no horizon-server\"\nrm -rf \"$DIR/horizon\"\nmv \"$TMP/x\" \"$DIR/horizon\"\nchmod +x \"$DIR/horizon/horizon-server\" \"$DIR/horizon/horizon-engine\" 2>/dev/null || true\nmkdir -p \"$DIR/resources\"\nif [ ! -f \"$DIR/resources/registries.json\" ] || [ ! -f \"$DIR/resources/horizon-data.bin\" ]; then\n  echo \"==> [2/3] Downloading prepared Minecraft 26.3 resources ($RES_ASSET)...\"\n  if curl -fL --progress-bar -o \"$TMP/$RES_ASSET\" \"$BASE_URL/$RES_ASSET\"; then\n    tar -xzf \"$TMP/$RES_ASSET\" -C \"$DIR/resources\"\n  else\n    echo \"Warning: Could not download $RES_ASSET automatically. Upload prepared 26.3 files to resources/ manually.\" >&2\n  fi\nelse\n  echo \"==> [2/3] Prepared Minecraft 26.3 resources already present in $DIR/resources, skipping download.\"\nfi\necho \"==> [3/3] Writing horizon-start.sh...\"\ncat > \"$DIR/horizon-start.sh\" <<'START'\n#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\nif [ ! -f server.toml ]; then\n  ./horizon/horizon-server init --yes --port \"${SERVER_PORT:-25565}\" || exit 1\nfi\nsed -i \"s/^port = .*/port = ${SERVER_PORT:-25565}/\" server.toml\nexec ./horizon/horizon-server run\nSTART\nchmod +x \"$DIR/horizon-start.sh\"\necho \"==> Installed Horizon ($TAG) successfully!\"\n",
+            "container": "ghcr.io/ptero-eggs/installers:debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Accept the Minecraft EULA",
+            "description": "true accepts the Minecraft EULA for this server. The first start fails until it is true.",
+            "env_variable": "HORIZON_EULA",
+            "default_value": "true",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Horizon release",
+            "description": "The GitHub release tag in TheKqze/horizon-server-deploy to install (default: nightly).",
+            "env_variable": "HORIZON_VERSION",
+            "default_value": "nightly",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "World name",
+            "description": "The world's folder name. Read on the first start only.",
+            "env_variable": "HORIZON_WORLD",
+            "default_value": "world",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "World seed",
+            "description": "The world's seed; empty picks a random one. Read on the first start only.",
+            "env_variable": "HORIZON_SEED",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "Whitelist",
+            "description": "true turns the whitelist on, as in vanilla. Read on the first start only.",
+            "env_variable": "HORIZON_WHITELIST",
+            "default_value": "false",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Whitelisted players",
+            "description": "Names separated by commas, added to the whitelist. Read on the first start only.",
+            "env_variable": "HORIZON_PLAYERS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:512",
+            "field_type": "text"
+        },
+        {
+            "name": "Operator",
+            "description": "A player to make an operator. Read on the first start only.",
+            "env_variable": "HORIZON_OP",
+            "default_value": "elkqze",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:16",
+            "field_type": "text"
+        },
+        {
+            "name": "Online mode",
+            "description": "true checks players' Minecraft accounts, as vanilla's online mode does. Read on the first start only.",
+            "env_variable": "HORIZON_ONLINE",
+            "default_value": "true",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        }
+    ]
+}
