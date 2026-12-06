@@ -20,16 +20,16 @@ command -v tar >/dev/null || die "tar is needed"
 mkdir -p "$DIR"
 cd "$DIR"
 
-TMP=$(mktemp -d)
+# Use $DIR instead of /tmp because installer containers often have a tiny /tmp tmpfs.
+TMP="$DIR/.horizon-install-tmp"
+rm -rf "$TMP"
+mkdir -p "$TMP/x"
 trap 'rm -rf "$TMP"' EXIT
 
 BASE_URL="https://github.com/$REPO/releases/download/$TAG"
 
 echo "==> [1/3] Downloading Horizon server binaries ($TAG) from $REPO..."
-curl -fL --progress-bar -o "$TMP/$BIN_ASSET" "$BASE_URL/$BIN_ASSET"
-
-mkdir -p "$TMP/x"
-tar -xzf "$TMP/$BIN_ASSET" -C "$TMP/x" --strip-components=1
+curl -fL --progress-bar "$BASE_URL/$BIN_ASSET" | tar -xz -C "$TMP/x" --strip-components=1
 [ -x "$TMP/x/horizon-server" ] || die "$BIN_ASSET holds no horizon-server"
 
 rm -rf "$DIR/horizon"
@@ -39,9 +39,7 @@ chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" 2>/dev/null
 mkdir -p "$DIR/resources"
 if [ ! -f "$DIR/resources/registries.json" ] || [ ! -f "$DIR/resources/horizon-data.bin" ]; then
   echo "==> [2/3] Downloading prepared Minecraft 26.3 resources ($RES_ASSET)..."
-  if curl -fL --progress-bar -o "$TMP/$RES_ASSET" "$BASE_URL/$RES_ASSET"; then
-    tar -xzf "$TMP/$RES_ASSET" -C "$DIR/resources"
-  else
+  if ! curl -fL --progress-bar "$BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
     echo "Warning: Could not download $RES_ASSET automatically. Upload prepared 26.3 files to resources/ manually." >&2
   fi
 else
