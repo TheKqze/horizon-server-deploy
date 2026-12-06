@@ -49,12 +49,14 @@ HORIZON_EULA=true SERVER_PORT=25565 sh ./horizon-start.sh
 > **Nota importante:** Horizon está escrito desde cero en Rust (sin Java), por lo que **no soporta plugins `.jar` de Spigot/Paper/Bukkit ni mods de Fabric/NeoForge**. En su lugar utiliza su propio sistema de mods (`.hmod`) y datapacks vanilla.
 
 ### Content mods y mods WebAssembly (`.hmod`)
-1. Sube el archivo `.hmod` (o la carpeta con `horizon-mod.toml`) a la carpeta `horizon-mods/` en la raíz del servidor (junto a `server.toml`, `horizon/` y `resources/`).
-2. En esa misma raíz, crea o edita el archivo `horizon-mods.txt` y agrega una línea para activar cada mod:
-   ```txt
-   mod.<id_del_mod>:true
-   ```
-3. Reinicia el servidor.
+Ahora el servidor automatiza la activación y descarga de mods al iniciar (`horizon-start.sh`):
+
+- **Opción A (Arrastrar y soltar):**
+  1. Sube el archivo `.hmod` (o la carpeta con `horizon-mod.toml`) a la carpeta `horizon-mods/` en la raíz del servidor.
+  2. Reinicia el servidor. `horizon-start.sh` leerá el `id` desde `horizon-mod.toml` y lo activará automáticamente en `horizon-mods.txt` (`mod.<id>:true`).
+  *(Si quieres desactivar un mod sin borrarlo, cambia su línea a `mod.<id>:false` en `horizon-mods.txt` o define `HORIZON_AUTO_ENABLE_MODS=false`.)*
+- **Opción B (Descarga automática por URL / Panel):**
+  - Define la variable `HORIZON_MOD_URLS` (en Pterodactyl/Calagopus o en tu terminal) con una o varias URLs directas a archivos `.hmod` separadas por comas o espacios. Al arrancar, el servidor los descargará en `horizon-mods/` y los activará automáticamente.
 
 ### Mods nativos en Rust
 Los mods nativos no se pueden arrastrar y soltar en el contenedor precompilado; requieren compilar un `horizon-engine` personalizado para Linux `x86_64` mediante `horizon-launcher native-build`:
