@@ -44,7 +44,36 @@ HORIZON_EULA=true SERVER_PORT=25565 sh ./horizon-start.sh
 
 ---
 
-## 3. Cómo recompilar o actualizar los paquetes
+## 3. Cómo instalar mods, plugins y datapacks
+
+> **Nota importante:** Horizon está escrito desde cero en Rust (sin Java), por lo que **no soporta plugins `.jar` de Spigot/Paper/Bukkit ni mods de Fabric/NeoForge**. En su lugar utiliza su propio sistema de mods (`.hmod`) y datapacks vanilla.
+
+### Content mods y mods WebAssembly (`.hmod`)
+1. Sube el archivo `.hmod` (o la carpeta con `horizon-mod.toml`) a la carpeta `horizon-mods/` en la raíz del servidor (junto a `server.toml`, `horizon/` y `resources/`).
+2. En esa misma raíz, crea o edita el archivo `horizon-mods.txt` y agrega una línea para activar cada mod:
+   ```txt
+   mod.<id_del_mod>:true
+   ```
+3. Reinicia el servidor.
+
+### Mods nativos en Rust
+Los mods nativos no se pueden arrastrar y soltar en el contenedor precompilado; requieren compilar un `horizon-engine` personalizado para Linux `x86_64` mediante `horizon-launcher native-build`:
+```bash
+horizon-launcher native-build /ruta/a/mods --server-output /ruta/export --version <TAG> --trust-native-code
+```
+Después apunta `engine.path` en `server.toml` (o con `horizon-server config set engine.path=/ruta/export/horizon-engine`) al binario exportado y reinicia.
+
+### Datapacks vanilla
+Funcionan igual que en un servidor estándar de Minecraft: colócalos dentro de `<nombre_del_mundo>/datapacks/` y reinicia o ejecuta `/reload`.
+
+### ¿Dónde conseguir mods compatibles?
+- **Catálogo oficial de Horizon:** [playhorizon.dev/mods](https://playhorizon.dev/mods) o desde el **Horizon Launcher** (pestaña *Mods*).
+- **Documentación oficial:** [Installing and using mods](https://github.com/rdbtCVS/horizon/blob/main/docs/modding/src/start/installing.md) y [Standalone server export](https://github.com/rdbtCVS/horizon/blob/main/docs/modding/src/how-to/native-mods/12-standalone-server-export.md).
+- **Proxy Velocity (opcional):** Si necesitas plugins tipo lobby, autenticación o chat global en Java, puedes colocar un proxy **Velocity** delante de Horizon usando `online_mode = false` en `server.toml` y `forwarding.secret`.
+
+---
+
+## 4. Cómo recompilar o actualizar los paquetes
 
 ### Compilar binarios desde el código fuente (`rdbtCVS/horizon`)
 Usa un contenedor temporal `rust:bookworm` para no ensuciar el sistema host:
