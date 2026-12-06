@@ -1,0 +1,46 @@
+name: Build Skin Restorer (.hmod)
+
+on:
+  push:
+    paths:
+      - 'mods/skin-restorer/**'
+      - '.github/workflows/build-skin-restorer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout horizon-server-deploy
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install cargo-horizon-mod from rdbtCVS/horizon
+        run: cargo install --locked --git https://github.com/rdbtCVS/horizon cargo-horizon-mod
+
+      - name: Fetch Horizon SDK and build skin_restorer.hmod (WASM)
+        working-directory: mods/skin-restorer
+        run: |
+          cargo horizon-mod update || true
+          cargo horizon-mod build --wasm
+
+      - name: Upload skin_restorer.hmod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: skin_restorer.hmod
+          path: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
+
+      - name: Attach skin_restorer.hmod to nightly release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          files: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

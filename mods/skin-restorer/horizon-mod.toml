@@ -1,0 +1,7 @@
+id = "skin_restorer"
+name = "Skin Restorer"
+version = "0.1.0"
+description = "Cambia y guarda skins de jugadores con /skin <jugador> y /skin clear."
+api = "0.2"
+side = "server"
+capabilities = ["registries"]

@@ -2,3 +2,5 @@ dist/
 /tmp/
 *.tar.gz
 *.sha256
+.horizon/
+target/
