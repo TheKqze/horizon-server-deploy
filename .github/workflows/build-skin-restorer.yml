@@ -23,12 +23,13 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Install cargo-horizon-mod from horizon-rust/horizon
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev f1bb66f353cf67f2aa4665293fc75c8d91186fc7 cargo-horizon-mod
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be cargo-horizon-mod
 
       - name: Scaffold WASM mod with SDK, build and check skin_restorer.hmod
         run: |
           rm -rf /tmp/skin_restorer
           cargo horizon-mod new /tmp/skin_restorer --template wasm --name "Skin Restorer"
+          sed -i 's/^side = "both"/side = "server"/' /tmp/skin_restorer/horizon-mod.toml
           cp mods/skin-restorer/src/lib.rs /tmp/skin_restorer/src/lib.rs
           cd /tmp/skin_restorer
           cargo horizon-mod build --wasm
