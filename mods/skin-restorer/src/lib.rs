@@ -234,13 +234,13 @@ impl Hooks for Mod {
                     changed = true;
 
                     if let Some(target) = host.player(item.target_uuid) {
-                        host.player_set_profile_property(
-                            target,
+                        target.set_profile_property(
+                            host,
                             "textures",
                             &saved.value,
                             saved.signature.as_deref(),
                         );
-                        host.player_refresh(target);
+                        target.refresh(host);
                     }
 
                     tell_uuid(
@@ -280,13 +280,13 @@ impl Hooks for Mod {
         let saved = skins_map().lock().unwrap().get(&event.player).cloned();
         if let Some(saved) = saved {
             if let Some(player) = host.player(event.player) {
-                host.player_set_profile_property(
-                    player,
+                player.set_profile_property(
+                    host,
                     "textures",
                     &saved.value,
                     saved.signature.as_deref(),
                 );
-                host.player_refresh(player);
+                player.refresh(host);
             }
         }
     }
