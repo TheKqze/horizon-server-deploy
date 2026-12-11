@@ -252,6 +252,7 @@ impl Hooks for Mod {
                         ),
                     );
                 }
+                _ => {}
             }
         }
 
