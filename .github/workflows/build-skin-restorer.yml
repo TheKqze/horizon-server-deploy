@@ -30,6 +30,8 @@ jobs:
           rm -rf /tmp/skin_restorer
           cargo horizon-mod new /tmp/skin_restorer --template wasm --name "Skin Restorer"
           sed -i 's/^side = "both"/side = "server"/' /tmp/skin_restorer/horizon-mod.toml
+          sed -i 's/^sdk = .*/sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"/' /tmp/skin_restorer/Cargo.toml
+          grep -n 'sdk =' /tmp/skin_restorer/Cargo.toml
           cp mods/skin-restorer/src/lib.rs /tmp/skin_restorer/src/lib.rs
           cd /tmp/skin_restorer
           cargo horizon-mod build --wasm
