@@ -25,15 +25,9 @@ jobs:
       - name: Install cargo-horizon-mod from horizon-rust/horizon (main, supports dl.playhorizon.dev)
         run: cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
 
-      - name: Scaffold WASM mod with SDK, build and check skin_restorer.hmod
+      - name: Build and check skin_restorer.hmod (SDK 11cd443)
         run: |
-          rm -rf /tmp/skin_restorer
-          cargo horizon-mod new /tmp/skin_restorer --template wasm --name "Skin Restorer"
-          sed -i 's/^side = "both"/side = "server"/' /tmp/skin_restorer/horizon-mod.toml
-          sed -i 's/^sdk = .*/sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"/' /tmp/skin_restorer/Cargo.toml
-          grep -n 'sdk =' /tmp/skin_restorer/Cargo.toml
-          cp mods/skin-restorer/src/lib.rs /tmp/skin_restorer/src/lib.rs
-          cd /tmp/skin_restorer
+          cd mods/skin-restorer
           cargo horizon-mod build --wasm
           cargo horizon-mod check target/horizon-mod/skin_restorer.hmod
 
@@ -41,12 +35,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: skin_restorer.hmod
-          path: /tmp/skin_restorer/target/horizon-mod/skin_restorer.hmod
+          path: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
 
       - name: Attach skin_restorer.hmod to nightly release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
-          files: /tmp/skin_restorer/target/horizon-mod/skin_restorer.hmod
+          files: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
