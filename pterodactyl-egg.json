@@ -4,10 +4,10 @@
         "version": "PTDL_v2",
         "update_url": null
     },
-    "exported_at": "2026-11-29T00:00:00+00:00",
+    "exported_at": "2026-12-10T00:00:00+00:00",
     "name": "Horizon",
     "author": "thekqze@gmail.com",
-    "description": "Horizon — native Minecraft Java Edition 26.3 server in Rust (precompiled binary + 26.3 prepared resources from TheKqze/horizon-server-deploy).",
+    "description": "Horizon — native Minecraft Java Edition 26.3 server in Rust (official signed binaries from horizon-rust/horizon + 26.3 prepared resources and auto-mods from TheKqze/horizon-server-deploy).",
     "features": null,
     "docker_images": {
         "Debian": "ghcr.io/ptero-eggs/yolks:debian"
@@ -40,7 +40,7 @@
         },
         {
             "name": "Horizon release",
-            "description": "The GitHub release tag in TheKqze/horizon-server-deploy to install (default: nightly).",
+            "description": "The official Horizon release to install: nightly (newest signed Nightly from dl.playhorizon.dev) or a listed release tag. Read at install and reinstall only.",
             "env_variable": "HORIZON_VERSION",
             "default_value": "nightly",
             "user_viewable": true,
@@ -66,6 +66,26 @@
             "user_viewable": true,
             "user_editable": true,
             "rules": "nullable|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "Level type",
+            "description": "Optional vanilla level-type (e.g. minecraft:normal, minecraft:flat, minecraft:large_biomes, minecraft:amplified). Read on the first start only.",
+            "env_variable": "HORIZON_LEVEL_TYPE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "Generator settings",
+            "description": "Optional vanilla generator-settings JSON string for custom/flat worlds. Read on the first start only.",
+            "env_variable": "HORIZON_GENERATOR_SETTINGS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:1024",
             "field_type": "text"
         },
         {
@@ -109,6 +129,66 @@
             "field_type": "text"
         },
         {
+            "name": "Low memory mode",
+            "description": "true disables transparent huge pages (MIMALLOC_ALLOW_THP=0) to save ~60-190 MB RAM on small containers/VPS.",
+            "env_variable": "HORIZON_LOW_MEMORY",
+            "default_value": "false",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Parallel tick",
+            "description": "true enables Horizon's multi-threaded parallel tick (HORIZON_PARALLEL_TICK=1, up to 8 helper threads, including natural mob spawning).",
+            "env_variable": "HORIZON_PARALLEL_TICK",
+            "default_value": "false",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Dynamic Activation of Brain (DAB)",
+            "description": "true slows mob AI far from players (Pufferfish-style HORIZON_DAB=1) to save CPU on busy servers.",
+            "env_variable": "HORIZON_DAB",
+            "default_value": "false",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "DAB start distance",
+            "description": "Optional blocks from nearest player within which mobs are never slowed by DAB (default: 12).",
+            "env_variable": "HORIZON_DAB_START_DISTANCE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|integer|min:1|max:256",
+            "field_type": "text"
+        },
+        {
+            "name": "DAB max tick frequency",
+            "description": "Optional maximum ticks between AI updates for distant mobs when DAB is enabled (default: 20).",
+            "env_variable": "HORIZON_DAB_MAX_TICK_FREQ",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|integer|min:1|max:100",
+            "field_type": "text"
+        },
+        {
+            "name": "DAB activation distance modifier",
+            "description": "Optional DAB distance shift modifier: higher slows distant mobs less, lower slows them more (default: 8).",
+            "env_variable": "HORIZON_DAB_ACTIVATION_DIST_MOD",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|integer|min:1|max:16",
+            "field_type": "text"
+        },
+        {
             "name": "Auto-enable mods",
             "description": "true automatically enables .hmod files placed in horizon-mods/ inside horizon-mods.txt on startup.",
             "env_variable": "HORIZON_AUTO_ENABLE_MODS",
@@ -116,6 +196,16 @@
             "user_viewable": true,
             "user_editable": true,
             "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Catalog mods (horizon-mods)",
+            "description": "Optional comma- or space-separated mod IDs (or id@version) from horizon-rust/horizon-mods to download (SHA-256 verified) into horizon-mods/ on startup (e.g. clumps,server_flags).",
+            "env_variable": "HORIZON_CATALOG_MODS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:1024",
             "field_type": "text"
         },
         {

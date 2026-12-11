@@ -1,18 +1,28 @@
 #!/bin/bash
 # Horizon server automated installer for Pterodactyl / Calagopus / standalone Linux x86_64.
-# Downloads precompiled horizon-server + horizon-engine and prepared Minecraft 26.3 resources/
-# from TheKqze/horizon-server-deploy GitHub Releases, then generates horizon-start.sh.
+# Downloads official signed Horizon binaries (Ed25519 + SHA-256 via dl.playhorizon.dev /
+# horizon-rust/horizon) and prepared Minecraft 26.3 resources/ from TheKqze/horizon-server-deploy
+# GitHub Releases, then generates horizon-start.sh.
 set -eu
 
 DIR="${HORIZON_INSTALL_DIR:-/mnt/server}"
 REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
 TAG="${HORIZON_VERSION:-nightly}"
 [ -n "$TAG" ] || TAG=nightly
+BINARY_SOURCE="${HORIZON_BINARY_SOURCE:-official}"
+RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
 
+INSTALLERS="https://dl.playhorizon.dev/install/install.sh https://raw.githubusercontent.com/horizon-rust/horizon/main/packaging/server/install.sh"
 BIN_ASSET="horizon-server-linux-x86_64.tar.gz"
 RES_ASSET="horizon-resources-26.3.tar.gz"
 
 die() { echo "horizon install: $*" >&2; exit 1; }
+
+# Validate HORIZON_VERSION before using it in URLs or paths (matches upstream egg).
+case "$TAG" in
+  ""|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) die "HORIZON_VERSION must be a release tag (letters, digits, '.', '_' and '-'), not '$TAG'" ;;
+esac
+[ "${#TAG}" -le 64 ] || die "HORIZON_VERSION is longer than a release tag can be"
 
 command -v curl >/dev/null || die "curl is needed"
 command -v tar >/dev/null || die "tar is needed"
@@ -26,20 +36,41 @@ rm -rf "$TMP"
 mkdir -p "$TMP/x"
 trap 'rm -rf "$TMP"' EXIT
 
-BASE_URL="https://github.com/$REPO/releases/download/$TAG"
+if [ "$BINARY_SOURCE" = "official" ]; then
+  echo "==> [1/3] Installing official signed Horizon binaries ($TAG) via horizon-rust/horizon..."
+  # Upstream install.sh verifies the Ed25519 signature with OpenSSL 3.
+  command -v openssl >/dev/null || { command -v apt-get >/dev/null && apt-get update -qq && apt-get install -y -qq openssl >/dev/null; } || die "OpenSSL 3 is needed to verify Horizon's signature"
 
-echo "==> [1/3] Downloading Horizon server binaries ($TAG) from $REPO..."
-curl -fL --progress-bar "$BASE_URL/$BIN_ASSET" | tar -xz -C "$TMP/x" --strip-components=1
-[ -x "$TMP/x/horizon-server" ] || die "$BIN_ASSET holds no horizon-server"
+  GOT=
+  for INSTALLER in $INSTALLERS; do
+    curl -fsSL --proto =https -o "$TMP/upstream-install.sh" "$INSTALLER" && { GOT=1; break; }
+  done
+  [ -n "$GOT" ] || die "could not download the official installer from $INSTALLERS"
 
-rm -rf "$DIR/horizon"
-mv "$TMP/x" "$DIR/horizon"
-chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" 2>/dev/null || true
+  sh "$TMP/upstream-install.sh" --version "$TAG" --dir "$TMP/inst" --bin "$TMP/bin"
+  RELEASE=$(cd -P "$TMP/inst/current" && pwd)
+  [ -x "$RELEASE/horizon-server" ] || die "official release holds no horizon-server"
 
+  # Replace only the program binaries; keep server.toml, worlds, mods and resources/.
+  rm -rf "$RELEASE/.local" "$DIR/horizon"
+  mv "$RELEASE" "$DIR/horizon"
+  chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" "$DIR/horizon/horizon-client" 2>/dev/null || true
+else
+  echo "==> [1/3] Downloading Horizon server binaries ($TAG) from $REPO..."
+  BASE_URL="https://github.com/$REPO/releases/download/$TAG"
+  curl -fL --progress-bar "$BASE_URL/$BIN_ASSET" | tar -xz -C "$TMP/x" --strip-components=1
+  [ -x "$TMP/x/horizon-server" ] || die "$BIN_ASSET holds no horizon-server"
+
+  rm -rf "$DIR/horizon"
+  mv "$TMP/x" "$DIR/horizon"
+  chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" 2>/dev/null || true
+fi
+
+RES_BASE_URL="https://github.com/$REPO/releases/download/$RES_TAG"
 mkdir -p "$DIR/resources"
 if [ ! -f "$DIR/resources/registries.json" ] || [ ! -f "$DIR/resources/horizon-data.bin" ]; then
-  echo "==> [2/3] Downloading prepared Minecraft 26.3 resources ($RES_ASSET)..."
-  if ! curl -fL --progress-bar "$BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
+  echo "==> [2/3] Downloading prepared Minecraft 26.3 resources ($RES_ASSET from $REPO@$RES_TAG)..."
+  if ! curl -fL --progress-bar "$RES_BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
     echo "Warning: Could not download $RES_ASSET automatically. Upload prepared 26.3 files to resources/ manually." >&2
   fi
 else
@@ -55,12 +86,103 @@ cat > "$DIR/horizon-start.sh" <<'START'
 # Starts horizon-server in the server folder of a hosting panel (Pterodactyl / Calagopus).
 # The program sits in ./horizon/, the prepared game files in ./resources/.
 # The first start writes server.toml from the panel's HORIZON_* variables
-# (horizon-server init: HORIZON_EULA, WORLD, SEED, WHITELIST, PLAYERS, OP, ONLINE);
-# the port always follows the panel's allocation (SERVER_PORT).
+# (horizon-server init: HORIZON_EULA, WORLD, SEED, LEVEL_TYPE, GENERATOR_SETTINGS,
+# WHITELIST, PLAYERS, OP, ONLINE); the port always follows the panel's allocation (SERVER_PORT).
 cd "$(dirname "$0")" || exit 1
+
+export HORIZON_NO_AUDIO="${HORIZON_NO_AUDIO:-1}"
+
+# Performance tuning env vars (normalize Pterodactyl true/false to Horizon's expected values)
+case "${HORIZON_LOW_MEMORY:-false}" in
+  true|1) export MIMALLOC_ALLOW_THP="${MIMALLOC_ALLOW_THP:-0}" ;;
+esac
+
+case "${HORIZON_PARALLEL_TICK:-}" in
+  true|1) export HORIZON_PARALLEL_TICK=1 ;;
+  false|0|"") unset HORIZON_PARALLEL_TICK ;;
+esac
+
+case "${HORIZON_DAB:-}" in
+  true|1) export HORIZON_DAB=1 ;;
+  false|0|"") unset HORIZON_DAB ;;
+esac
+
+# Unset empty optional variables so Horizon falls back to its built-in defaults
+[ -n "${HORIZON_DAB_START_DISTANCE:-}" ] || unset HORIZON_DAB_START_DISTANCE
+[ -n "${HORIZON_DAB_MAX_TICK_FREQ:-}" ] || unset HORIZON_DAB_MAX_TICK_FREQ
+[ -n "${HORIZON_DAB_ACTIVATION_DIST_MOD:-}" ] || unset HORIZON_DAB_ACTIVATION_DIST_MOD
+[ -n "${HORIZON_LEVEL_TYPE:-}" ] || unset HORIZON_LEVEL_TYPE
+[ -n "${HORIZON_GENERATOR_SETTINGS:-}" ] || unset HORIZON_GENERATOR_SETTINGS
 
 mkdir -p horizon-mods
 [ -f horizon-mods.txt ] || printf '# Horizon mods (mod.<id>:true/false)\n' > horizon-mods.txt
+
+# Optional: install mods by ID from the official horizon-rust/horizon-mods catalog
+# (comma or space separated, e.g. "clumps,server_flags" or "clumps@26.3.2")
+if [ -n "${HORIZON_CATALOG_MODS:-}" ] && command -v curl >/dev/null 2>&1; then
+  CATALOG_REPO="${HORIZON_CATALOG_REPO:-horizon-rust/horizon-mods}"
+  for spec in $(printf '%s' "$HORIZON_CATALOG_MODS" | tr ',' ' '); do
+    [ -n "$spec" ] || continue
+    mod_id="${spec%%@*}"
+    want_ver=""
+    case "$spec" in
+      *@*) want_ver="${spec#*@}" ;;
+    esac
+    case "$mod_id" in
+      ""|*[!a-z0-9_]*) echo "Warning: Skipping invalid catalog mod id '$mod_id'" >&2; continue ;;
+    esac
+    toml=$(curl -fsSL "https://raw.githubusercontent.com/$CATALOG_REPO/main/mods/${mod_id}.toml" 2>/dev/null || true)
+    if [ -z "$toml" ]; then
+      echo "Warning: Mod '$mod_id' not found in $CATALOG_REPO" >&2
+      continue
+    fi
+    mod_kind=$(printf '%s\n' "$toml" | sed -n 's/^[[:space:]]*kind[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ "$mod_kind" = "native-mod" ]; then
+      echo "Warning: Catalog mod '$mod_id' is a native-mod (requires 'horizon-launcher native-build'), skipping drop-in download." >&2
+      continue
+    fi
+    meta=$(printf '%s\n' "$toml" | awk -v want="$want_ver" '
+      /^\[\[versions\]\]/ { if (in_ver && (want == "" || ver == want)) { print ver, file, sha; exit } in_ver=1; ver=""; file=""; sha=""; next }
+      !in_ver { next }
+      /^[[:space:]]*version[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); ver=$0 }
+      /^[[:space:]]*file[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); file=$0 }
+      /^[[:space:]]*sha256[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); sha=$0 }
+      END { if (in_ver && (want == "" || ver == want)) print ver, file, sha }
+    ')
+    ver=$(printf '%s' "$meta" | awk '{print $1}')
+    fname=$(printf '%s' "$meta" | awk '{print $2}')
+    sha=$(printf '%s' "$meta" | awk '{print $3}')
+    if [ -z "$ver" ] || [ -z "$fname" ]; then
+      echo "Warning: Could not resolve version for catalog mod '$spec'" >&2
+      continue
+    fi
+    dest="horizon-mods/$fname"
+    if [ -f "$dest" ] && [ -n "$sha" ] && command -v sha256sum >/dev/null 2>&1; then
+      cur_sha=$(sha256sum "$dest" | awk '{print $1}')
+      if [ "$cur_sha" = "$sha" ]; then
+        continue
+      fi
+    elif [ -f "$dest" ]; then
+      continue
+    fi
+    dl_url="https://github.com/$CATALOG_REPO/releases/download/${mod_id}-${ver}/${fname}"
+    echo "==> Downloading catalog mod ${mod_id}@${ver} ($fname)..."
+    if curl -fsSL -o "${dest}.tmp" "$dl_url"; then
+      if [ -n "$sha" ] && command -v sha256sum >/dev/null 2>&1; then
+        got_sha=$(sha256sum "${dest}.tmp" | awk '{print $1}')
+        if [ "$got_sha" != "$sha" ]; then
+          echo "Warning: SHA-256 mismatch for $fname (expected $sha, got $got_sha); discarding." >&2
+          rm -f "${dest}.tmp"
+          continue
+        fi
+      fi
+      mv "${dest}.tmp" "$dest"
+    else
+      echo "Warning: Failed to download $dl_url" >&2
+      rm -f "${dest}.tmp"
+    fi
+  done
+fi
 
 # Optional: download .hmod files listed in HORIZON_MOD_URLS (comma or space separated)
 if [ -n "${HORIZON_MOD_URLS:-}" ] && command -v curl >/dev/null 2>&1; then

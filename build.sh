@@ -1,10 +1,10 @@
 #!/bin/bash
 # Compiles horizon-server and horizon-engine (headless server build of horizon-client)
-# from https://github.com/rdbtCVS/horizon inside a temporary rust:bookworm container
+# from https://github.com/horizon-rust/horizon inside a temporary rust:bookworm container
 # and produces dist/horizon-server-linux-x86_64.tar.gz ready for GitHub Releases / Pterodactyl.
 set -euo pipefail
 
-REPO_URL="${HORIZON_SOURCE_REPO:-https://github.com/rdbtCVS/horizon.git}"
+REPO_URL="${HORIZON_SOURCE_REPO:-https://github.com/horizon-rust/horizon.git}"
 BUILD_DIR="${BUILD_DIR:-/tmp/horizon-build}"
 OUT_DIR="$(cd "$(dirname "$0")" && pwd)/dist"
 

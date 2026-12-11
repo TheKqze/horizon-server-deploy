@@ -2,12 +2,103 @@
 # Starts horizon-server in the server folder of a hosting panel (Pterodactyl / Calagopus).
 # The program sits in ./horizon/, the prepared game files in ./resources/.
 # The first start writes server.toml from the panel's HORIZON_* variables
-# (horizon-server init: HORIZON_EULA, WORLD, SEED, WHITELIST, PLAYERS, OP, ONLINE);
-# the port always follows the panel's allocation (SERVER_PORT).
+# (horizon-server init: HORIZON_EULA, WORLD, SEED, LEVEL_TYPE, GENERATOR_SETTINGS,
+# WHITELIST, PLAYERS, OP, ONLINE); the port always follows the panel's allocation (SERVER_PORT).
 cd "$(dirname "$0")" || exit 1
+
+export HORIZON_NO_AUDIO="${HORIZON_NO_AUDIO:-1}"
+
+# Performance tuning env vars (normalize Pterodactyl true/false to Horizon's expected values)
+case "${HORIZON_LOW_MEMORY:-false}" in
+  true|1) export MIMALLOC_ALLOW_THP="${MIMALLOC_ALLOW_THP:-0}" ;;
+esac
+
+case "${HORIZON_PARALLEL_TICK:-}" in
+  true|1) export HORIZON_PARALLEL_TICK=1 ;;
+  false|0|"") unset HORIZON_PARALLEL_TICK ;;
+esac
+
+case "${HORIZON_DAB:-}" in
+  true|1) export HORIZON_DAB=1 ;;
+  false|0|"") unset HORIZON_DAB ;;
+esac
+
+# Unset empty optional variables so Horizon falls back to its built-in defaults
+[ -n "${HORIZON_DAB_START_DISTANCE:-}" ] || unset HORIZON_DAB_START_DISTANCE
+[ -n "${HORIZON_DAB_MAX_TICK_FREQ:-}" ] || unset HORIZON_DAB_MAX_TICK_FREQ
+[ -n "${HORIZON_DAB_ACTIVATION_DIST_MOD:-}" ] || unset HORIZON_DAB_ACTIVATION_DIST_MOD
+[ -n "${HORIZON_LEVEL_TYPE:-}" ] || unset HORIZON_LEVEL_TYPE
+[ -n "${HORIZON_GENERATOR_SETTINGS:-}" ] || unset HORIZON_GENERATOR_SETTINGS
 
 mkdir -p horizon-mods
 [ -f horizon-mods.txt ] || printf '# Horizon mods (mod.<id>:true/false)\n' > horizon-mods.txt
+
+# Optional: install mods by ID from the official horizon-rust/horizon-mods catalog
+# (comma or space separated, e.g. "clumps,server_flags" or "clumps@26.3.2")
+if [ -n "${HORIZON_CATALOG_MODS:-}" ] && command -v curl >/dev/null 2>&1; then
+  CATALOG_REPO="${HORIZON_CATALOG_REPO:-horizon-rust/horizon-mods}"
+  for spec in $(printf '%s' "$HORIZON_CATALOG_MODS" | tr ',' ' '); do
+    [ -n "$spec" ] || continue
+    mod_id="${spec%%@*}"
+    want_ver=""
+    case "$spec" in
+      *@*) want_ver="${spec#*@}" ;;
+    esac
+    case "$mod_id" in
+      ""|*[!a-z0-9_]*) echo "Warning: Skipping invalid catalog mod id '$mod_id'" >&2; continue ;;
+    esac
+    toml=$(curl -fsSL "https://raw.githubusercontent.com/$CATALOG_REPO/main/mods/${mod_id}.toml" 2>/dev/null || true)
+    if [ -z "$toml" ]; then
+      echo "Warning: Mod '$mod_id' not found in $CATALOG_REPO" >&2
+      continue
+    fi
+    mod_kind=$(printf '%s\n' "$toml" | sed -n 's/^[[:space:]]*kind[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ "$mod_kind" = "native-mod" ]; then
+      echo "Warning: Catalog mod '$mod_id' is a native-mod (requires 'horizon-launcher native-build'), skipping drop-in download." >&2
+      continue
+    fi
+    meta=$(printf '%s\n' "$toml" | awk -v want="$want_ver" '
+      /^\[\[versions\]\]/ { if (in_ver && (want == "" || ver == want)) { print ver, file, sha; exit } in_ver=1; ver=""; file=""; sha=""; next }
+      !in_ver { next }
+      /^[[:space:]]*version[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); ver=$0 }
+      /^[[:space:]]*file[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); file=$0 }
+      /^[[:space:]]*sha256[[:space:]]*=/ { sub(/^[^"]*"/, ""); sub(/".*/, ""); sha=$0 }
+      END { if (in_ver && (want == "" || ver == want)) print ver, file, sha }
+    ')
+    ver=$(printf '%s' "$meta" | awk '{print $1}')
+    fname=$(printf '%s' "$meta" | awk '{print $2}')
+    sha=$(printf '%s' "$meta" | awk '{print $3}')
+    if [ -z "$ver" ] || [ -z "$fname" ]; then
+      echo "Warning: Could not resolve version for catalog mod '$spec'" >&2
+      continue
+    fi
+    dest="horizon-mods/$fname"
+    if [ -f "$dest" ] && [ -n "$sha" ] && command -v sha256sum >/dev/null 2>&1; then
+      cur_sha=$(sha256sum "$dest" | awk '{print $1}')
+      if [ "$cur_sha" = "$sha" ]; then
+        continue
+      fi
+    elif [ -f "$dest" ]; then
+      continue
+    fi
+    dl_url="https://github.com/$CATALOG_REPO/releases/download/${mod_id}-${ver}/${fname}"
+    echo "==> Downloading catalog mod ${mod_id}@${ver} ($fname)..."
+    if curl -fsSL -o "${dest}.tmp" "$dl_url"; then
+      if [ -n "$sha" ] && command -v sha256sum >/dev/null 2>&1; then
+        got_sha=$(sha256sum "${dest}.tmp" | awk '{print $1}')
+        if [ "$got_sha" != "$sha" ]; then
+          echo "Warning: SHA-256 mismatch for $fname (expected $sha, got $got_sha); discarding." >&2
+          rm -f "${dest}.tmp"
+          continue
+        fi
+      fi
+      mv "${dest}.tmp" "$dest"
+    else
+      echo "Warning: Failed to download $dl_url" >&2
+      rm -f "${dest}.tmp"
+    fi
+  done
+fi
 
 # Optional: download .hmod files listed in HORIZON_MOD_URLS (comma or space separated)
 if [ -n "${HORIZON_MOD_URLS:-}" ] && command -v curl >/dev/null 2>&1; then

@@ -1,4 +1,5 @@
 dist/
+data/
 /tmp/
 *.tar.gz
 *.sha256

@@ -1,0 +1,42 @@
+services:
+  horizon:
+    build:
+      context: .
+      args:
+        HORIZON_VERSION: nightly
+    container_name: horizon-server
+    restart: unless-stopped
+    # SIGTERM lets horizon-server save the world cleanly before stopping
+    stop_grace_period: 180s
+    ports:
+      - "25565:25565"
+    volumes:
+      - ./data:/data
+      # Optional: mount your own locally prepared Minecraft 26.3 files read-only
+      # - /path/to/prepared/26.3:/data/resources:ro
+    environment:
+      HORIZON_EULA: "true"
+      HORIZON_WORLD: "world"
+      HORIZON_SEED: ""
+      HORIZON_LEVEL_TYPE: ""
+      HORIZON_GENERATOR_SETTINGS: ""
+      HORIZON_WHITELIST: "false"
+      HORIZON_PLAYERS: ""
+      HORIZON_OP: ""
+      HORIZON_ONLINE: "true"
+
+      # Performance tuning
+      HORIZON_LOW_MEMORY: "false"
+      HORIZON_PARALLEL_TICK: "false"
+      HORIZON_DAB: "false"
+      HORIZON_DAB_START_DISTANCE: ""
+      HORIZON_DAB_MAX_TICK_FREQ: ""
+      HORIZON_DAB_ACTIVATION_DIST_MOD: ""
+
+      # Automatic resources & mod management
+      HORIZON_AUTO_DOWNLOAD_RESOURCES: "true"
+      HORIZON_AUTO_ENABLE_MODS: "true"
+      # Install mods by ID from https://github.com/horizon-rust/horizon-mods (e.g. "clumps,server_flags")
+      HORIZON_CATALOG_MODS: ""
+      # Or direct .hmod download URLs (comma/space separated)
+      HORIZON_MOD_URLS: ""
