@@ -34,6 +34,7 @@ cd "$DIR"
 TMP="$DIR/.horizon-install-tmp"
 rm -rf "$TMP"
 mkdir -p "$TMP/x"
+export TMPDIR="$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
 if [ "$BINARY_SOURCE" = "official" ]; then
