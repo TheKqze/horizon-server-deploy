@@ -22,8 +22,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Install cargo-horizon-mod from horizon-rust/horizon
-        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be cargo-horizon-mod
+      - name: Install cargo-horizon-mod from horizon-rust/horizon (main, supports dl.playhorizon.dev)
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
 
       - name: Scaffold WASM mod with SDK, build and check skin_restorer.hmod
         run: |
