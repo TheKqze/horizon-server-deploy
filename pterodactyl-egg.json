@@ -22,7 +22,7 @@
     },
     "scripts": {
         "installation": {
-            "script": "#!/bin/bash\nset -eu\nREPO=\"${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}\"\ncurl -fsSL \"https://raw.githubusercontent.com/$REPO/main/install.sh\" | bash\n",
+            "script": "#!/bin/bash\nset -eu\nREPO=\"${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}\"\ncurl -fsSL \"https://raw.githubusercontent.com/$REPO/main/install.sh?t=$(date +%s)\" | bash\n",
             "container": "ghcr.io/ptero-eggs/installers:debian",
             "entrypoint": "bash"
         }

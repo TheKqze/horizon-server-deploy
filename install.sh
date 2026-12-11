@@ -48,6 +48,8 @@ if [ "$BINARY_SOURCE" = "official" ]; then
   done
   [ -n "$GOT" ] || die "could not download the official installer from $INSTALLERS"
 
+  # Force upstream-install.sh to extract inside $TMP ($DIR) instead of container /tmp (tiny tmpfs).
+  sed -i "s|TMP=\$(mktemp -d)|TMP=\"$TMP/up\"; mkdir -p \"\$TMP\"|" "$TMP/upstream-install.sh"
   sh "$TMP/upstream-install.sh" --version "$TAG" --dir "$TMP/inst" --bin "$TMP/bin"
   RELEASE=$(cd -P "$TMP/inst/current" && pwd)
   [ -x "$RELEASE/horizon-server" ] || die "official release holds no horizon-server"
