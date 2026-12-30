@@ -75,9 +75,13 @@ fi
 
 RES_BASE_URL="https://github.com/$REPO/releases/download/$RES_TAG"
 mkdir -p "$DIR/resources"
-if [ ! -f "$DIR/resources/registries.json" ] || [ ! -f "$DIR/resources/horizon-data.bin" ]; then
+CUR_MC_VERSION=""
+[ -f "$DIR/resources/.horizon-mc-version" ] && CUR_MC_VERSION=$(cat "$DIR/resources/.horizon-mc-version" 2>/dev/null || true)
+if [ ! -f "$DIR/resources/registries.json" ] || [ ! -f "$DIR/resources/horizon-data.bin" ] || [ "$CUR_MC_VERSION" != "$MC_VERSION" ]; then
   echo "==> [2/3] Downloading prepared Minecraft $MC_VERSION resources ($RES_ASSET from $REPO@$RES_TAG)..."
-  if ! curl -fL --progress-bar "$RES_BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
+  if curl -fL --progress-bar "$RES_BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
+    printf '%s\n' "$MC_VERSION" > "$DIR/resources/.horizon-mc-version"
+  else
     echo "Warning: Could not download $RES_ASSET automatically. Upload prepared $MC_VERSION files to resources/ manually." >&2
   fi
 else
