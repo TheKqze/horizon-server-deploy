@@ -48,6 +48,25 @@ if [ "${HORIZON_AUTO_UPDATE:-true}" = "true" ] && [ "${HORIZON_BINARY_SOURCE:-of
   fi
 fi
 
+# Ensure prepared Minecraft resources match HORIZON_MC_VERSION
+MC_VERSION="${HORIZON_MC_VERSION:-26.4.1}"
+CUR_MC_VERSION=""
+[ -f "./resources/.horizon-mc-version" ] && CUR_MC_VERSION=$(cat "./resources/.horizon-mc-version" 2>/dev/null || true)
+if [ ! -f "./resources/registries.json" ] || [ ! -f "./resources/horizon-data.bin" ] || [ "$CUR_MC_VERSION" != "$MC_VERSION" ]; then
+  if [ "${HORIZON_AUTO_DOWNLOAD_RESOURCES:-true}" = "true" ] && command -v curl >/dev/null 2>&1; then
+    REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
+    RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
+    RES_ASSET="horizon-resources-${MC_VERSION}.tar.gz"
+    echo "==> Downloading prepared Minecraft $MC_VERSION resources ($RES_ASSET from $REPO@$RES_TAG)..."
+    mkdir -p ./resources
+    if curl -fL --progress-bar "https://github.com/$REPO/releases/download/$RES_TAG/$RES_ASSET" | tar -xz -C ./resources; then
+      printf '%s\n' "$MC_VERSION" > ./resources/.horizon-mc-version
+    else
+      echo "Warning: Could not download $RES_ASSET automatically." >&2
+    fi
+  fi
+fi
+
 # Performance tuning env vars (normalize Pterodactyl true/false to Horizon's expected values)
 case "${HORIZON_LOW_MEMORY:-false}" in
   true|1) export MIMALLOC_ALLOW_THP="${MIMALLOC_ALLOW_THP:-0}" ;;
