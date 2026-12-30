@@ -78,10 +78,24 @@ fn set_bot_loader(
     let bz = pos[2].floor() as i32;
     let cx = bx.div_euclid(16);
     let cz = bz.div_euclid(16);
-    let Some(chunk) = level.chunk_ref(host, [cx, cz]) else {
-        return false;
-    };
-    chunk.set_transient_loader(host, ctrl, op_id, ChunkLoader::at([bx, by, bz]), forced)
+    // 3x3 grid of Compact3x3 tickets (stride 3) => 9x9 chunks (144x144 blocks) entity-ticking.
+    let mut any_ok = false;
+    for dx in [-3, 0, 3] {
+        for dz in [-3, 0, 3] {
+            if let Some(chunk) = level.chunk_ref(host, [cx + dx, cz + dz]) {
+                if chunk.set_transient_loader(
+                    host,
+                    ctrl,
+                    op_id,
+                    ChunkLoader::at([bx, by, bz]),
+                    forced,
+                ) {
+                    any_ok = true;
+                }
+            }
+        }
+    }
+    any_ok
 }
 
 fn safe_snbt_nick(nick: &str) -> String {
@@ -101,7 +115,7 @@ fn spawn_marker(
     let key = clean.to_lowercase();
     let dim = level.dimension_id();
     let cmd = format!(
-        "execute in {dim} run summon minecraft:mannequin {:.3} {:.3} {:.3} {{CustomName:{{text:\"{clean}\"}},CustomNameVisible:1b,Invulnerable:1b,NoGravity:1b,Silent:1b,immovable:1b,profile:{{name:\"{clean}\"}},Tags:[\"chunk_bot_all\",\"chunk_bot:{key}\"]}}",
+        "execute in {dim} run summon minecraft:mannequin {:.3} {:.3} {:.3} {{CustomName:{{text:\"{clean}\"}},CustomNameVisible:1b,Invulnerable:1b,NoGravity:1b,Silent:1b,immovable:1b,profile:{{name:\"{clean}\"}},Tags:[\"chunk_bot_all\",\"chunk_bot_{key}\"]}}",
         pos[0], pos[1], pos[2]
     );
     if host.commands().run_command(&cmd) {
@@ -122,7 +136,7 @@ fn discard_marker(host: &mut dyn ServerHost, nick: &str, marker: Option<EntityRe
     if !key.is_empty() {
         let _ = host
             .commands()
-            .run_command(&format!("kill @e[tag=chunk_bot:{key}]"));
+            .run_command(&format!("kill @e[tag=chunk_bot_{key}]"));
     }
     if let Some(m) = marker {
         let _ = m.discard(host);
@@ -324,7 +338,7 @@ impl Hooks for Mod {
                         host,
                         event.source.clone(),
                         format!(
-                            "Bot '{nick}' spawneado en ({:.1}, {:.1}, {:.1}) [{dimension}] cargando chunks (3x3 activos + granjas).",
+                            "Bot '{nick}' spawneado en ({:.1}, {:.1}, {:.1}) [{dimension}] cargando chunks (9x9 chunks / 144x144 bloques + granjas).",
                             pos[0], pos[1], pos[2]
                         ),
                     );
