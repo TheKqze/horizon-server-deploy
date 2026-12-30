@@ -7,7 +7,7 @@ use mod_api::{
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-#[derive(Clone, mod_api::serde::Serialize, mod_api::serde::Deserialize)]
+#[derive(Clone)]
 struct SavedBot {
     nick: String,
     dimension: String,
@@ -20,7 +20,7 @@ struct ActiveBot {
     marker: Option<EntityRef>,
 }
 
-/// Persisted bots map (`lowercase_nick -> SavedBot`) stored on the world level.
+/// Persisted bots map (`lowercase_nick -> (nick, dimension, pos)`) stored on the world level.
 static SAVED_BOTS_ATTACHMENT: AttachmentType<String> = AttachmentType {
     namespace: "chunk_bots",
     name: "bots_json",
@@ -78,28 +78,44 @@ fn set_bot_loader(
     let bz = pos[2].floor() as i32;
     let cx = bx.div_euclid(16);
     let cz = bz.div_euclid(16);
-    let Some(chunk) = host.level_chunk_ref(level, [cx, cz]) else {
+    let Some(chunk) = level.chunk_ref(host, [cx, cz]) else {
         return false;
     };
-    host.chunk_set_transient_loader(chunk, ctrl, op_id, ChunkLoader::at([bx, by, bz]), forced)
+    chunk.set_transient_loader(host, ctrl, op_id, ChunkLoader::at([bx, by, bz]), forced)
 }
 
-fn spawn_marker(host: &mut dyn ServerHost, level: LevelRef, pos: [f64; 3], nick: &str) -> Option<EntityRef> {
+fn spawn_marker(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [f64; 3],
+    nick: &str,
+) -> Option<EntityRef> {
     let spawn = EntitySpawn::new(SpawnBody::Living {
         reason: SpawnReason::Command,
     });
-    let marker = host.level_spawn_entity(level, "minecraft:armor_stand", pos, &spawn)?;
-    let _ = host.entity_set_custom_name(marker, Some(Text::literal(nick.to_owned())));
-    let _ = host.entity_set_custom_name_visible(marker, true);
-    let _ = host.entity_set_invulnerable(marker, true);
-    let _ = host.entity_set_no_gravity(marker, true);
+    let marker = level.spawn_entity(host, "minecraft:armor_stand", pos, &spawn)?;
+    let _ = marker.set_custom_name(host, Some(Text::literal(nick.to_owned())));
+    let _ = marker.set_custom_name_visible(host, true);
+    let _ = marker.set_invulnerable(host, true);
+    let _ = marker.set_no_gravity(host, true);
     Some(marker)
 }
 
 fn persist_bots(host: &mut dyn ServerHost) {
     let map = bots_map().lock().unwrap();
-    let serializable: HashMap<&str, &SavedBot> =
-        map.iter().map(|(k, v)| (k.as_str(), &v.saved)).collect();
+    let serializable: HashMap<&str, (&str, &str, [f64; 3])> = map
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.as_str(),
+                (
+                    v.saved.nick.as_str(),
+                    v.saved.dimension.as_str(),
+                    v.saved.pos,
+                ),
+            )
+        })
+        .collect();
     if let Ok(json) = mod_api::serde_json::to_string(&serializable) {
         let _ = SAVED_BOTS_ATTACHMENT.set(host, Holder::Level, json);
     }
@@ -116,7 +132,9 @@ fn ensure_loaded_from_world(host: &mut dyn ServerHost) {
     let Ok(raw) = SAVED_BOTS_ATTACHMENT.get(&mut *host, Holder::Level) else {
         return;
     };
-    let Ok(parsed) = mod_api::serde_json::from_str::<HashMap<String, SavedBot>>(&raw) else {
+    let Ok(parsed) =
+        mod_api::serde_json::from_str::<HashMap<String, (String, String, [f64; 3])>>(&raw)
+    else {
         return;
     };
     if parsed.is_empty() {
@@ -124,14 +142,20 @@ fn ensure_loaded_from_world(host: &mut dyn ServerHost) {
     }
 
     let mut restored = Vec::new();
-    for (key, saved) in parsed {
-        if let Some(level) = find_level_by_dimension(host, &saved.dimension) {
-            let _ = set_bot_loader(host, level, saved.pos, saved.op_id, true);
+    for (key, (nick, dimension, pos)) in parsed {
+        let op_id = op_id_for_nick(&nick);
+        if let Some(level) = find_level_by_dimension(host, &dimension) {
+            let _ = set_bot_loader(host, level, pos, op_id, true);
         }
         restored.push((
             key,
             ActiveBot {
-                saved,
+                saved: SavedBot {
+                    nick,
+                    dimension,
+                    pos,
+                    op_id,
+                },
                 marker: None,
             },
         ));
@@ -177,9 +201,10 @@ impl Hooks for Mod {
     }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
-        if event.phase == ServerTickPhase::End {
-            ensure_loaded_from_world(host);
+        if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
+            return;
         }
+        ensure_loaded_from_world(host);
     }
 
     fn run_mod_command(
@@ -198,7 +223,7 @@ impl Hooks for Mod {
                 let CommandSource::Player { player, .. } = event.source else {
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         "Este comando debe ejecutarlo un jugador en la posición deseada.",
                     );
                     return Flow::Cancel;
@@ -210,18 +235,25 @@ impl Hooks for Mod {
                 let nick = nick.clone();
                 let key = nick.to_lowercase();
 
-                let Some(level) = host.player_level(player) else {
-                    reply_source(host, event.source, "No se pudo obtener tu mundo actual.");
+                let Some(level) = player.level(host) else {
+                    reply_source(
+                        host,
+                        event.source.clone(),
+                        "No se pudo obtener tu mundo actual.",
+                    );
                     return Flow::Cancel;
                 };
-                let Some(pos) = host.entity_position(player.entity()) else {
-                    reply_source(host, event.source, "No se pudo obtener tu posición actual.");
+                let Some(pos) = player.entity().position(host) else {
+                    reply_source(
+                        host,
+                        event.source.clone(),
+                        "No se pudo obtener tu posición actual.",
+                    );
                     return Flow::Cancel;
                 };
                 let dimension = level.dimension_id().to_owned();
                 let op_id = op_id_for_nick(&nick);
 
-                // If a bot with this nick already existed, remove its previous loader and marker.
                 if let Some(old) = bots_map().lock().unwrap().remove(&key) {
                     if let Some(old_lvl) = find_level_by_dimension(host, &old.saved.dimension) {
                         let _ = set_bot_loader(
@@ -233,7 +265,7 @@ impl Hooks for Mod {
                         );
                     }
                     if let Some(m) = old.marker {
-                        let _ = host.entity_discard(m);
+                        let _ = m.discard(host);
                     }
                 }
 
@@ -255,7 +287,7 @@ impl Hooks for Mod {
                 if ok {
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         format!(
                             "Bot '{nick}' spawneado en ({:.1}, {:.1}, {:.1}) [{dimension}] cargando chunks (3x3 activos + granjas).",
                             pos[0], pos[1], pos[2]
@@ -264,7 +296,7 @@ impl Hooks for Mod {
                 } else {
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         format!(
                             "Bot '{nick}' guardado, pero no se pudo activar el ticket en ese chunk."
                         ),
@@ -291,18 +323,18 @@ impl Hooks for Mod {
                         );
                     }
                     if let Some(m) = bot.marker {
-                        let _ = host.entity_discard(m);
+                        let _ = m.discard(host);
                     }
                     persist_bots(host);
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         format!("Bot '{}' eliminado y chunks liberados.", bot.saved.nick),
                     );
                 } else {
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         format!("No existe ningún bot llamado '{nick}'."),
                     );
                 }
@@ -325,11 +357,15 @@ impl Hooks for Mod {
                         .collect()
                 };
                 if lines.is_empty() {
-                    reply_source(host, event.source, "No hay bots cargando chunks.");
+                    reply_source(
+                        host,
+                        event.source.clone(),
+                        "No hay bots cargando chunks.",
+                    );
                 } else {
                     reply_source(
                         host,
-                        event.source,
+                        event.source.clone(),
                         format!("Bots activos ({}):\n{}", lines.len(), lines.join("\n")),
                     );
                 }
@@ -352,13 +388,13 @@ impl Hooks for Mod {
                         );
                     }
                     if let Some(m) = bot.marker {
-                        let _ = host.entity_discard(m);
+                        let _ = m.discard(host);
                     }
                 }
                 persist_bots(host);
                 reply_source(
                     host,
-                    event.source,
+                    event.source.clone(),
                     format!("Se eliminaron {count} bot(s) de carga de chunks."),
                 );
                 Flow::Cancel
