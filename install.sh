@@ -313,6 +313,10 @@ if [ ! -f server.toml ]; then
   ./horizon/horizon-server init --yes --port "${SERVER_PORT:-25565}" || exit 1
 fi
 sed -i "s/^port = .*/port = ${SERVER_PORT:-25565}/" server.toml
+if grep -qE '^mod\.chunk_bots:true[[:space:]]*$' horizon-mods.txt 2>/dev/null; then
+  ./horizon/horizon-server config set pause-when-empty-seconds=0 >/dev/null 2>&1 || \
+    sed -i 's/^pause-when-empty-seconds = .*/pause-when-empty-seconds = 0/' server.toml 2>/dev/null || true
+fi
 exec ./horizon/horizon-server run
 START
 chmod +x "$DIR/horizon-start.sh"
