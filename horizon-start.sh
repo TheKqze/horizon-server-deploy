@@ -171,6 +171,14 @@ if [ -n "${HORIZON_MOD_URLS:-}" ] && command -v curl >/dev/null 2>&1; then
     if [ ! -f "horizon-mods/$fname" ]; then
       echo "==> Downloading mod $fname..."
       curl -fsSL -o "horizon-mods/$fname" "$url" || echo "Warning: Failed to download $url" >&2
+    elif [ "${HORIZON_AUTO_UPDATE:-true}" = "true" ]; then
+      curl -fsSL -z "horizon-mods/$fname" -o "horizon-mods/$fname.tmp" "$url" 2>/dev/null || true
+      if [ -s "horizon-mods/$fname.tmp" ]; then
+        mv "horizon-mods/$fname.tmp" "horizon-mods/$fname"
+        echo "==> Updated mod $fname"
+      else
+        rm -f "horizon-mods/$fname.tmp"
+      fi
     fi
   done
 fi

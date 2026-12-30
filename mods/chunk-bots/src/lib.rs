@@ -1,8 +1,8 @@
 use mod_api::{
     AttachmentType, ChunkLoader, Command, CommandArgumentValue, CommandSource, EntityRef,
-    EntitySpawn, Flow, Holder, Hooks, LevelRef, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, ServerTickPhase,
-    SpawnBody, SpawnReason, Text, TicketController, TicketFootprint,
+    Flow, Holder, Hooks, LevelRef, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RunModCommandEvent, ServerHost, ServerTickEvent, ServerTickPhase, SpawnReason, Text,
+    TicketController, TicketFootprint,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -90,14 +90,12 @@ fn spawn_marker(
     pos: [f64; 3],
     nick: &str,
 ) -> Option<EntityRef> {
-    let spawn = EntitySpawn::new(SpawnBody::Living {
-        reason: SpawnReason::Command,
-    });
-    let marker = level.spawn_entity(host, "minecraft:armor_stand", pos, &spawn)?;
+    let marker = level.spawn_mob(host, "minecraft:villager", pos, SpawnReason::Command)?;
     let _ = marker.set_custom_name(host, Some(Text::literal(nick.to_owned())));
     let _ = marker.set_custom_name_visible(host, true);
     let _ = marker.set_invulnerable(host, true);
     let _ = marker.set_no_gravity(host, true);
+    let _ = marker.set_silent(host, true);
     Some(marker)
 }
 
@@ -194,6 +192,9 @@ impl Hooks for Mod {
 
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::new("bot spawn <nick:word>"));
+        event
+            .commands
+            .push(Command::new("bot spawn <nick:word> <player:player>"));
         event.commands.push(Command::new("bot remove <nick:word>"));
         event.commands.push(Command::new("bot despawn <nick:word>"));
         event.commands.push(Command::new("bot list"));
@@ -220,13 +221,19 @@ impl Hooks for Mod {
         let sub = event.command.literals.get(1).map(String::as_str);
         match sub {
             Some("spawn") => {
-                let CommandSource::Player { player, .. } = event.source else {
-                    reply_source(
-                        host,
-                        event.source.clone(),
-                        "Este comando debe ejecutarlo un jugador en la posición deseada.",
-                    );
-                    return Flow::Cancel;
+                let target_player = match event.command.argument("player") {
+                    Some(CommandArgumentValue::Player(p)) => *p,
+                    _ => match event.source {
+                        CommandSource::Player { player, .. } => *player,
+                        _ => {
+                            reply_source(
+                                host,
+                                event.source.clone(),
+                                "Desde consola usa: bot spawn <nick> <jugador>",
+                            );
+                            return Flow::Cancel;
+                        }
+                    },
                 };
                 let Some(CommandArgumentValue::String(nick)) = event.command.argument("nick")
                 else {
@@ -235,19 +242,19 @@ impl Hooks for Mod {
                 let nick = nick.clone();
                 let key = nick.to_lowercase();
 
-                let Some(level) = player.level(host) else {
+                let Some(level) = target_player.level(host) else {
                     reply_source(
                         host,
                         event.source.clone(),
-                        "No se pudo obtener tu mundo actual.",
+                        "No se pudo obtener el mundo del jugador.",
                     );
                     return Flow::Cancel;
                 };
-                let Some(pos) = player.entity().position(host) else {
+                let Some(pos) = target_player.entity().position(host) else {
                     reply_source(
                         host,
                         event.source.clone(),
-                        "No se pudo obtener tu posición actual.",
+                        "No se pudo obtener la posición del jugador.",
                     );
                     return Flow::Cancel;
                 };
