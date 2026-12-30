@@ -5,3 +5,7 @@ description = "Spawnea bots (/bot spawn <nick>) en tu posición para mantener ch
 api = "0.2"
 side = "server"
 capabilities = ["registries"]
+
+[wasm]
+sha512 = "32925c3ef4c15f0bef1b196f10feea0771b75d6bcaccfb4bb7fd8d799c7df830afe4aa0fc2a0b6cb0232e38c65098be43a9b9cb08fd3ad33c500990e10d7f2e8"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
