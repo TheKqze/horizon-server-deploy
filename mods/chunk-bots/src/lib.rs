@@ -84,19 +84,49 @@ fn set_bot_loader(
     chunk.set_transient_loader(host, ctrl, op_id, ChunkLoader::at([bx, by, bz]), forced)
 }
 
+fn safe_snbt_nick(nick: &str) -> String {
+    nick.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .take(32)
+        .collect()
+}
+
 fn spawn_marker(
     host: &mut dyn ServerHost,
     level: LevelRef,
     pos: [f64; 3],
     nick: &str,
 ) -> Option<EntityRef> {
-    let marker = level.spawn_mob(host, "minecraft:villager", pos, SpawnReason::Command)?;
+    let clean = safe_snbt_nick(nick);
+    let key = clean.to_lowercase();
+    let dim = level.dimension_id();
+    let cmd = format!(
+        "execute in {dim} run summon minecraft:mannequin {:.3} {:.3} {:.3} {{CustomName:{{text:\"{clean}\"}},CustomNameVisible:1b,Invulnerable:1b,NoGravity:1b,Silent:1b,immovable:1b,profile:{{name:\"{clean}\"}},Tags:[\"chunk_bot_all\",\"chunk_bot:{key}\"]}}",
+        pos[0], pos[1], pos[2]
+    );
+    if host.commands().run_command(&cmd) {
+        return None;
+    }
+
+    let marker = level.spawn_mob(host, "minecraft:mannequin", pos, SpawnReason::Command)?;
     let _ = marker.set_custom_name(host, Some(Text::literal(nick.to_owned())));
     let _ = marker.set_custom_name_visible(host, true);
     let _ = marker.set_invulnerable(host, true);
     let _ = marker.set_no_gravity(host, true);
     let _ = marker.set_silent(host, true);
     Some(marker)
+}
+
+fn discard_marker(host: &mut dyn ServerHost, nick: &str, marker: Option<EntityRef>) {
+    let key = safe_snbt_nick(nick).to_lowercase();
+    if !key.is_empty() {
+        let _ = host
+            .commands()
+            .run_command(&format!("kill @e[tag=chunk_bot:{key}]"));
+    }
+    if let Some(m) = marker {
+        let _ = m.discard(host);
+    }
 }
 
 fn persist_bots(host: &mut dyn ServerHost) {
@@ -271,9 +301,7 @@ impl Hooks for Mod {
                             false,
                         );
                     }
-                    if let Some(m) = old.marker {
-                        let _ = m.discard(host);
-                    }
+                    discard_marker(host, &old.saved.nick, old.marker);
                 }
 
                 let ok = set_bot_loader(host, level, pos, op_id, true);
@@ -329,9 +357,7 @@ impl Hooks for Mod {
                             false,
                         );
                     }
-                    if let Some(m) = bot.marker {
-                        let _ = m.discard(host);
-                    }
+                    discard_marker(host, &bot.saved.nick, bot.marker);
                     persist_bots(host);
                     reply_source(
                         host,
@@ -394,10 +420,9 @@ impl Hooks for Mod {
                             false,
                         );
                     }
-                    if let Some(m) = bot.marker {
-                        let _ = m.discard(host);
-                    }
+                    discard_marker(host, &bot.saved.nick, bot.marker);
                 }
+                let _ = host.commands().run_command("kill @e[tag=chunk_bot_all]");
                 persist_bots(host);
                 reply_source(
                     host,
