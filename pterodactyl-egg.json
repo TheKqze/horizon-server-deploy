@@ -7,7 +7,7 @@
     "exported_at": "2026-12-10T00:00:00+00:00",
     "name": "Horizon",
     "author": "thekqze@gmail.com",
-    "description": "Horizon — native Minecraft Java Edition 26.3 server in Rust (official signed binaries from horizon-rust/horizon + 26.3 prepared resources and auto-mods from TheKqze/horizon-server-deploy).",
+    "description": "Horizon — native Minecraft Java Edition 26.4.1 server in Rust (official signed binaries from horizon-rust/horizon + 26.4.1 prepared resources and auto-mods from TheKqze/horizon-server-deploy).",
     "features": null,
     "docker_images": {
         "Debian": "ghcr.io/ptero-eggs/yolks:debian"
@@ -62,7 +62,7 @@
             "name": "Minecraft resources version",
             "description": "Prepared Minecraft version folder/archive to download into resources/ (e.g. 26.3 or 26.4.1).",
             "env_variable": "HORIZON_MC_VERSION",
-            "default_value": "26.3",
+            "default_value": "26.4.1",
             "user_viewable": true,
             "user_editable": true,
             "rules": "required|string|max:16",

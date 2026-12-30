@@ -2,7 +2,7 @@
 # Packages the prepared Minecraft game files (resources/) into dist/horizon-resources-<MC_VERSION>.tar.gz
 set -euo pipefail
 
-MC_VERSION="${HORIZON_MC_VERSION:-26.3}"
+MC_VERSION="${HORIZON_MC_VERSION:-26.4.1}"
 SRC_DIR="${1:-$HOME/.local/share/horizon-launcher/server-runtime/game-files/horizon-client/$MC_VERSION}"
 OUT_DIR="$(cd "$(dirname "$0")" && pwd)/dist"
 

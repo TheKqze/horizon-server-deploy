@@ -11,7 +11,7 @@ TAG="${HORIZON_VERSION:-nightly}"
 [ -n "$TAG" ] || TAG=nightly
 BINARY_SOURCE="${HORIZON_BINARY_SOURCE:-official}"
 RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
-MC_VERSION="${HORIZON_MC_VERSION:-26.3}"
+MC_VERSION="${HORIZON_MC_VERSION:-26.4.1}"
 
 INSTALLERS="https://dl.playhorizon.dev/install/install.sh https://raw.githubusercontent.com/horizon-rust/horizon/main/packaging/server/install.sh"
 BIN_ASSET="horizon-server-linux-x86_64.tar.gz"

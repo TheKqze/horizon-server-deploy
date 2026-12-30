@@ -55,7 +55,7 @@ if [ "${HORIZON_AUTO_DOWNLOAD_RESOURCES:-true}" = "true" ]; then
   if [ ! -f /data/resources/registries.json ] || [ ! -f /data/resources/horizon-data.bin ]; then
     REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
     RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
-    MC_VERSION="${HORIZON_MC_VERSION:-26.3}"
+    MC_VERSION="${HORIZON_MC_VERSION:-26.4.1}"
     RES_URL="https://github.com/$REPO/releases/download/$RES_TAG/horizon-resources-${MC_VERSION}.tar.gz"
     echo "==> Downloading prepared Minecraft $MC_VERSION resources from $REPO@$RES_TAG..."
     if ! curl -fL --progress-bar "$RES_URL" | tar -xz -C /data/resources; then

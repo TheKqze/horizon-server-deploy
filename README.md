@@ -1,10 +1,10 @@
-# Horizon Server Deploy (`Minecraft 26.3` in Rust)
+# Horizon Server Deploy (`Minecraft 26.4.1` in Rust)
 
-Repositorio todo-en-uno para desplegar y administrar servidores de **[Horizon](https://github.com/horizon-rust/horizon)** (motor nativo de Minecraft Java Edition `26.3` en Rust) tanto en **Pterodactyl / Calagopus Wings** como en cualquier servidor Linux `x86_64`.
+Repositorio todo-en-uno para desplegar y administrar servidores de **[Horizon](https://github.com/horizon-rust/horizon)** (motor nativo de Minecraft Java Edition `26.4.1` en Rust) tanto en **Pterodactyl / Calagopus Wings** como en cualquier servidor Linux `x86_64`.
 
 ## ¿Por qué existe este repositorio?
 
-El Egg oficial de [`horizon-rust/horizon`](https://github.com/horizon-rust/horizon/blob/main/packaging/server/pterodactyl-egg.json) instala los binarios oficiales firmados, pero requiere subir manualmente ~210 MB de archivos preparados de Minecraft `26.3` (`resources/`), no automatiza la activación/descarga de mods `.hmod` y no expone las variables de ajuste de rendimiento en el panel.
+El Egg oficial de [`horizon-rust/horizon`](https://github.com/horizon-rust/horizon/blob/main/packaging/server/pterodactyl-egg.json) instala los binarios oficiales firmados, pero requiere subir manualmente ~210 MB de archivos preparados de Minecraft `26.4.1` (`resources/`), no automatiza la activación/descarga de mods `.hmod` y no expone las variables de ajuste de rendimiento en el panel.
 
 Este repositorio combina lo mejor de ambos mundos:
 1. **Binarios oficiales firmados (`horizon-rust/horizon`):** [`install.sh`](./install.sh) usa por defecto el instalador oficial (`dl.playhorizon.dev/install/install.sh`) que verifica la lista de releases con firma **Ed25519 (OpenSSL 3) + SHA-256** e instala `horizon-server` + `horizon-engine` (sin ALSA ni `udev`).
@@ -39,7 +39,7 @@ HORIZON_EULA=true SERVER_PORT=25565 sh ./horizon-start.sh
 3. Startup Command: `sh ./horizon-start.sh`
 4. Al crear o reinstalar cualquier servidor con este Egg:
    - Valida `HORIZON_VERSION` e instala los binarios oficiales firmados de `horizon-rust/horizon` en `./horizon/` (instalando `openssl` si falta en el contenedor instalador).
-   - Descarga automáticamente `horizon-resources-${HORIZON_MC_VERSION}.tar.gz` (por defecto `26.3`) en `./resources/` (si aún no existen).
+   - Descarga automáticamente `horizon-resources-${HORIZON_MC_VERSION}.tar.gz` (por defecto `26.4.1`) en `./resources/` (si aún no existen).
    - Genera `./horizon-start.sh` y configura `server.toml` en el primer arranque.
    - Si `HORIZON_AUTO_UPDATE=true` (activado por defecto cuando `HORIZON_VERSION=nightly`), en cada reinicio comprueba `dl.playhorizon.dev` y actualiza `./horizon/` automáticamente cuando sale una nueva Nightly firmada.
 
@@ -67,7 +67,7 @@ Las siguientes opciones de `horizon-rust/horizon` ya están expuestas como varia
 | Variable (Panel / Env) | Equivalente en `server.toml` | Descripción |
 |---|---|---|
 | `HORIZON_AUTO_UPDATE` | `horizon-start.sh` | Si es `true` (por defecto) y `HORIZON_VERSION=nightly`, verifica `dl.playhorizon.dev` en cada arranque y actualiza `./horizon/` automáticamente. |
-| `HORIZON_MC_VERSION` | `install.sh` / `pack-resources.sh` | Versión de los recursos preparados de Minecraft (`26.3` por defecto, o `26.4.1` cuando uses recursos de `26.4.1`). |
+| `HORIZON_MC_VERSION` | `install.sh` / `pack-resources.sh` | Versión de los recursos preparados de Minecraft (`26.4.1` por defecto, o `26.3`). |
 | `HORIZON_LOW_MEMORY=true` | `[engine] low_memory = true` | Activa `MIMALLOC_ALLOW_THP=0` para desactivar *transparent huge pages* y ahorrar ~60–190 MB de RAM en contenedores/VPS pequeños. |
 | `HORIZON_PARALLEL_TICK=true` | `[engine] parallel_tick = true` | Paraleliza fases del tick (incluido *natural mob spawning*) hasta en 8 hilos auxiliares. |
 | `HORIZON_DAB=true` | `[entities] dab = true` | Activa **Dynamic Activation of Brain** (estilo Pufferfish) para reducir la frecuencia de IA en mobs lejanos. Ajustable con `HORIZON_DAB_START_DISTANCE` (12), `HORIZON_DAB_MAX_TICK_FREQ` (20) y `HORIZON_DAB_ACTIVATION_DIST_MOD` (8). |
