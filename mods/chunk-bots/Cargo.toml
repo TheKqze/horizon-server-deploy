@@ -1,0 +1,15 @@
+[package]
+name = "mod-chunk_bots"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+# Pinned exact-build Mod SDK (Nightly 2026-12-30 · 66610a2)
+[package.metadata.horizon]
+sdk = "66610a21ef0f07dd79a9c333f58d96a10c3b4186"
+
+# A mod is its own project, not a member of the game's workspace.
+[workspace]

@@ -1,0 +1,369 @@
+use mod_api::{
+    AttachmentType, ChunkLoader, Command, CommandArgumentValue, CommandSource, EntityRef,
+    EntitySpawn, Flow, Holder, Hooks, LevelRef, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, ServerTickPhase,
+    SpawnBody, SpawnReason, Text, TicketController, TicketFootprint,
+};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, mod_api::serde::Serialize, mod_api::serde::Deserialize)]
+struct SavedBot {
+    nick: String,
+    dimension: String,
+    pos: [f64; 3],
+    op_id: u128,
+}
+
+struct ActiveBot {
+    saved: SavedBot,
+    marker: Option<EntityRef>,
+}
+
+/// Persisted bots map (`lowercase_nick -> SavedBot`) stored on the world level.
+static SAVED_BOTS_ATTACHMENT: AttachmentType<String> = AttachmentType {
+    namespace: "chunk_bots",
+    name: "bots_json",
+    default: || "{}".to_owned(),
+    codec: None,
+    copy_on_death: false,
+    sync: false,
+};
+
+static TICKET_CONTROLLER: OnceLock<TicketController> = OnceLock::new();
+static BOTS: OnceLock<Mutex<HashMap<String, ActiveBot>>> = OnceLock::new();
+static LOADED_FROM_WORLD: OnceLock<Mutex<bool>> = OnceLock::new();
+
+fn bots_map() -> &'static Mutex<HashMap<String, ActiveBot>> {
+    BOTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn loaded_flag() -> &'static Mutex<bool> {
+    LOADED_FROM_WORLD.get_or_init(|| Mutex::new(false))
+}
+
+fn controller() -> Option<TicketController> {
+    TICKET_CONTROLLER.get().copied()
+}
+
+fn op_id_for_nick(nick: &str) -> u128 {
+    // Deterministic FNV-1a 128-bit hash so operation IDs are unique per bot nick.
+    let mut hash: u128 = 0x6c62272e07bb0142_62b821756295c58d;
+    for b in nick.to_lowercase().as_bytes() {
+        hash ^= *b as u128;
+        hash = hash.wrapping_mul(0x0000000001000000_000000000000013b);
+    }
+    hash
+}
+
+fn find_level_by_dimension(host: &dyn ServerHost, dimension: &str) -> Option<LevelRef> {
+    host.levels()
+        .list_levels()
+        .into_iter()
+        .find(|lvl| lvl.dimension_id() == dimension)
+}
+
+fn set_bot_loader(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [f64; 3],
+    op_id: u128,
+    forced: bool,
+) -> bool {
+    let Some(ctrl) = controller() else {
+        return false;
+    };
+    let bx = pos[0].floor() as i32;
+    let by = pos[1].floor() as i32;
+    let bz = pos[2].floor() as i32;
+    let cx = bx.div_euclid(16);
+    let cz = bz.div_euclid(16);
+    let Some(chunk) = host.level_chunk_ref(level, [cx, cz]) else {
+        return false;
+    };
+    host.chunk_set_transient_loader(chunk, ctrl, op_id, ChunkLoader::at([bx, by, bz]), forced)
+}
+
+fn spawn_marker(host: &mut dyn ServerHost, level: LevelRef, pos: [f64; 3], nick: &str) -> Option<EntityRef> {
+    let spawn = EntitySpawn::new(SpawnBody::Living {
+        reason: SpawnReason::Command,
+    });
+    let marker = host.level_spawn_entity(level, "minecraft:armor_stand", pos, &spawn)?;
+    let _ = host.entity_set_custom_name(marker, Some(Text::literal(nick.to_owned())));
+    let _ = host.entity_set_custom_name_visible(marker, true);
+    let _ = host.entity_set_invulnerable(marker, true);
+    let _ = host.entity_set_no_gravity(marker, true);
+    Some(marker)
+}
+
+fn persist_bots(host: &mut dyn ServerHost) {
+    let map = bots_map().lock().unwrap();
+    let serializable: HashMap<&str, &SavedBot> =
+        map.iter().map(|(k, v)| (k.as_str(), &v.saved)).collect();
+    if let Ok(json) = mod_api::serde_json::to_string(&serializable) {
+        let _ = SAVED_BOTS_ATTACHMENT.set(host, Holder::Level, json);
+    }
+}
+
+fn ensure_loaded_from_world(host: &mut dyn ServerHost) {
+    let mut loaded = loaded_flag().lock().unwrap();
+    if *loaded {
+        return;
+    }
+    *loaded = true;
+    drop(loaded);
+
+    let Ok(raw) = SAVED_BOTS_ATTACHMENT.get(&mut *host, Holder::Level) else {
+        return;
+    };
+    let Ok(parsed) = mod_api::serde_json::from_str::<HashMap<String, SavedBot>>(&raw) else {
+        return;
+    };
+    if parsed.is_empty() {
+        return;
+    }
+
+    let mut restored = Vec::new();
+    for (key, saved) in parsed {
+        if let Some(level) = find_level_by_dimension(host, &saved.dimension) {
+            let _ = set_bot_loader(host, level, saved.pos, saved.op_id, true);
+        }
+        restored.push((
+            key,
+            ActiveBot {
+                saved,
+                marker: None,
+            },
+        ));
+    }
+    let mut map = bots_map().lock().unwrap();
+    for (k, v) in restored {
+        map.insert(k, v);
+    }
+}
+
+fn reply_source(host: &mut dyn ServerHost, source: CommandSource, msg: impl Into<String>) {
+    let text = Text::literal(msg.into());
+    match source {
+        CommandSource::Player { player, .. } => {
+            let _ = player.tell(host, text);
+        }
+        _ => {
+            host.commands().feedback(text);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Mod;
+
+#[mod_api::horizon_mod]
+impl Hooks for Mod {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        let ctrl = r.register_ticket_controller_with_footprint(
+            "chunk_bot",
+            false,
+            TicketFootprint::Compact3x3,
+        );
+        let _ = TICKET_CONTROLLER.set(ctrl);
+    }
+
+    fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
+        event.commands.push(Command::new("bot spawn <nick:word>"));
+        event.commands.push(Command::new("bot remove <nick:word>"));
+        event.commands.push(Command::new("bot despawn <nick:word>"));
+        event.commands.push(Command::new("bot list"));
+        event.commands.push(Command::new("bot clear"));
+    }
+
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if event.phase == ServerTickPhase::End {
+            ensure_loaded_from_world(host);
+        }
+    }
+
+    fn run_mod_command(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut RunModCommandEvent<'_>,
+    ) -> Flow {
+        if event.command.literals.first().map(String::as_str) != Some("bot") {
+            return Flow::Continue;
+        }
+        ensure_loaded_from_world(host);
+
+        let sub = event.command.literals.get(1).map(String::as_str);
+        match sub {
+            Some("spawn") => {
+                let CommandSource::Player { player, .. } = event.source else {
+                    reply_source(
+                        host,
+                        event.source,
+                        "Este comando debe ejecutarlo un jugador en la posición deseada.",
+                    );
+                    return Flow::Cancel;
+                };
+                let Some(CommandArgumentValue::String(nick)) = event.command.argument("nick")
+                else {
+                    return Flow::Cancel;
+                };
+                let nick = nick.clone();
+                let key = nick.to_lowercase();
+
+                let Some(level) = host.player_level(player) else {
+                    reply_source(host, event.source, "No se pudo obtener tu mundo actual.");
+                    return Flow::Cancel;
+                };
+                let Some(pos) = host.entity_position(player.entity()) else {
+                    reply_source(host, event.source, "No se pudo obtener tu posición actual.");
+                    return Flow::Cancel;
+                };
+                let dimension = level.dimension_id().to_owned();
+                let op_id = op_id_for_nick(&nick);
+
+                // If a bot with this nick already existed, remove its previous loader and marker.
+                if let Some(old) = bots_map().lock().unwrap().remove(&key) {
+                    if let Some(old_lvl) = find_level_by_dimension(host, &old.saved.dimension) {
+                        let _ = set_bot_loader(
+                            host,
+                            old_lvl,
+                            old.saved.pos,
+                            old.saved.op_id,
+                            false,
+                        );
+                    }
+                    if let Some(m) = old.marker {
+                        let _ = host.entity_discard(m);
+                    }
+                }
+
+                let ok = set_bot_loader(host, level, pos, op_id, true);
+                let marker = spawn_marker(host, level, pos, &nick);
+
+                let saved = SavedBot {
+                    nick: nick.clone(),
+                    dimension: dimension.clone(),
+                    pos,
+                    op_id,
+                };
+                bots_map()
+                    .lock()
+                    .unwrap()
+                    .insert(key, ActiveBot { saved, marker });
+                persist_bots(host);
+
+                if ok {
+                    reply_source(
+                        host,
+                        event.source,
+                        format!(
+                            "Bot '{nick}' spawneado en ({:.1}, {:.1}, {:.1}) [{dimension}] cargando chunks (3x3 activos + granjas).",
+                            pos[0], pos[1], pos[2]
+                        ),
+                    );
+                } else {
+                    reply_source(
+                        host,
+                        event.source,
+                        format!(
+                            "Bot '{nick}' guardado, pero no se pudo activar el ticket en ese chunk."
+                        ),
+                    );
+                }
+                Flow::Cancel
+            }
+            Some("remove") | Some("despawn") => {
+                let Some(CommandArgumentValue::String(nick)) = event.command.argument("nick")
+                else {
+                    return Flow::Cancel;
+                };
+                let nick = nick.clone();
+                let key = nick.to_lowercase();
+                let removed = bots_map().lock().unwrap().remove(&key);
+                if let Some(bot) = removed {
+                    if let Some(lvl) = find_level_by_dimension(host, &bot.saved.dimension) {
+                        let _ = set_bot_loader(
+                            host,
+                            lvl,
+                            bot.saved.pos,
+                            bot.saved.op_id,
+                            false,
+                        );
+                    }
+                    if let Some(m) = bot.marker {
+                        let _ = host.entity_discard(m);
+                    }
+                    persist_bots(host);
+                    reply_source(
+                        host,
+                        event.source,
+                        format!("Bot '{}' eliminado y chunks liberados.", bot.saved.nick),
+                    );
+                } else {
+                    reply_source(
+                        host,
+                        event.source,
+                        format!("No existe ningún bot llamado '{nick}'."),
+                    );
+                }
+                Flow::Cancel
+            }
+            Some("list") => {
+                let lines: Vec<String> = {
+                    let map = bots_map().lock().unwrap();
+                    map.values()
+                        .map(|b| {
+                            format!(
+                                "- {} @ ({:.1}, {:.1}, {:.1}) [{}]",
+                                b.saved.nick,
+                                b.saved.pos[0],
+                                b.saved.pos[1],
+                                b.saved.pos[2],
+                                b.saved.dimension
+                            )
+                        })
+                        .collect()
+                };
+                if lines.is_empty() {
+                    reply_source(host, event.source, "No hay bots cargando chunks.");
+                } else {
+                    reply_source(
+                        host,
+                        event.source,
+                        format!("Bots activos ({}):\n{}", lines.len(), lines.join("\n")),
+                    );
+                }
+                Flow::Cancel
+            }
+            Some("clear") => {
+                let all: Vec<ActiveBot> = {
+                    let mut map = bots_map().lock().unwrap();
+                    map.drain().map(|(_, v)| v).collect()
+                };
+                let count = all.len();
+                for bot in all {
+                    if let Some(lvl) = find_level_by_dimension(host, &bot.saved.dimension) {
+                        let _ = set_bot_loader(
+                            host,
+                            lvl,
+                            bot.saved.pos,
+                            bot.saved.op_id,
+                            false,
+                        );
+                    }
+                    if let Some(m) = bot.marker {
+                        let _ = host.entity_discard(m);
+                    }
+                }
+                persist_bots(host);
+                reply_source(
+                    host,
+                    event.source,
+                    format!("Se eliminaron {count} bot(s) de carga de chunks."),
+                );
+                Flow::Cancel
+            }
+            _ => Flow::Continue,
+        }
+    }
+}

@@ -1,0 +1,7 @@
+id = "chunk_bots"
+name = "Chunk Bots"
+version = "0.1.0"
+description = "Spawnea bots (/bot spawn <nick>) en tu posición para mantener chunks cargados y granjas activas."
+api = "0.2"
+side = "server"
+capabilities = ["registries"]

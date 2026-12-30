@@ -1,0 +1,46 @@
+name: Build Chunk Bots (.hmod)
+
+on:
+  push:
+    paths:
+      - 'mods/chunk-bots/**'
+      - '.github/workflows/build-chunk-bots.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout horizon-server-deploy
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install cargo-horizon-mod from horizon-rust/horizon
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
+
+      - name: Build and check chunk_bots.hmod
+        run: |
+          cd mods/chunk-bots
+          cargo horizon-mod build --wasm
+          cargo horizon-mod check target/horizon-mod/chunk_bots.hmod
+
+      - name: Upload chunk_bots.hmod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk_bots.hmod
+          path: mods/chunk-bots/target/horizon-mod/chunk_bots.hmod
+
+      - name: Attach chunk_bots.hmod to nightly release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          files: mods/chunk-bots/target/horizon-mod/chunk_bots.hmod
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -61,19 +61,22 @@ jobs:
             echo "Already up to date at $LATEST_TAG ($CURRENT_SHA)"
           fi
 
-      - name: Update mods/skin-restorer/Cargo.toml
+      - name: Update mod Cargo.toml SDK versions
         if: steps.check.outputs.changed == 'true'
         run: |
           python3 -c '
           from pathlib import Path
           import re, os
-          p = Path("mods/skin-restorer/Cargo.toml")
-          text = p.read_text()
           tag = os.environ["LATEST_TAG"]
           full_sha = os.environ["FULL_SHA"]
-          text = re.sub(r"^# Pinned exact-build Mod SDK .*", f"# Pinned exact-build Mod SDK ({tag})", text, flags=re.M)
-          text = re.sub(r"^sdk = \"[0-9a-f]+\"", f"sdk = \"{full_sha}\"", text, flags=re.M)
-          p.write_text(text)
+          for mod_dir in ("mods/skin-restorer", "mods/chunk-bots"):
+              p = Path(mod_dir) / "Cargo.toml"
+              if not p.exists():
+                  continue
+              text = p.read_text()
+              text = re.sub(r"^# Pinned exact-build Mod SDK .*", f"# Pinned exact-build Mod SDK ({tag})", text, flags=re.M)
+              text = re.sub(r"^sdk = \"[0-9a-f]+\"", f"sdk = \"{full_sha}\"", text, flags=re.M)
+              p.write_text(text)
           '
         env:
           LATEST_TAG: ${{ steps.check.outputs.latest_tag }}
@@ -89,27 +92,28 @@ jobs:
         if: steps.check.outputs.changed == 'true'
         run: cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
 
-      - name: Build and check skin_restorer.hmod
+      - name: Build and check .hmod mods
         if: steps.check.outputs.changed == 'true'
         run: |
-          cd mods/skin-restorer
-          cargo horizon-mod build --wasm
-          cargo horizon-mod check target/horizon-mod/skin_restorer.hmod
+          (cd mods/skin-restorer && cargo horizon-mod build --wasm && cargo horizon-mod check target/horizon-mod/skin_restorer.hmod)
+          (cd mods/chunk-bots && cargo horizon-mod build --wasm && cargo horizon-mod check target/horizon-mod/chunk_bots.hmod)
 
       - name: Commit and push updated Cargo.toml
         if: steps.check.outputs.changed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add mods/skin-restorer/Cargo.toml
-          git commit -m "chore(auto-update): bump skin-restorer SDK to ${{ steps.check.outputs.latest_tag }}"
+          git add mods/skin-restorer/Cargo.toml mods/chunk-bots/Cargo.toml
+          git commit -m "chore(auto-update): bump mod SDKs to ${{ steps.check.outputs.latest_tag }}"
           git push
 
-      - name: Attach updated skin_restorer.hmod to nightly release
+      - name: Attach updated .hmod mods to nightly release
         if: steps.check.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
-          files: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
+          files: |
+            mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
+            mods/chunk-bots/target/horizon-mod/chunk_bots.hmod
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
