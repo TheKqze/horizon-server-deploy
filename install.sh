@@ -314,8 +314,15 @@ if [ ! -f server.toml ]; then
 fi
 sed -i "s/^port = .*/port = ${SERVER_PORT:-25565}/" server.toml
 if grep -qE '^mod\.chunk_bots:true[[:space:]]*$' horizon-mods.txt 2>/dev/null; then
-  ./horizon/horizon-server config set pause-when-empty-seconds=0 >/dev/null 2>&1 || \
-    sed -i 's/^pause-when-empty-seconds = .*/pause-when-empty-seconds = 0/' server.toml 2>/dev/null || true
+  if [ -f server.properties ]; then
+    if grep -q '^pause-when-empty-seconds=' server.properties; then
+      sed -i 's/^pause-when-empty-seconds=.*/pause-when-empty-seconds=0/' server.properties
+    else
+      printf '\npause-when-empty-seconds=0\n' >> server.properties
+    fi
+  else
+    printf 'pause-when-empty-seconds=0\n' > server.properties
+  fi
 fi
 exec ./horizon/horizon-server run
 START
