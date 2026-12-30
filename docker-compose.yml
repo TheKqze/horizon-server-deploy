@@ -33,7 +33,9 @@ services:
       HORIZON_DAB_MAX_TICK_FREQ: ""
       HORIZON_DAB_ACTIVATION_DIST_MOD: ""
 
-      # Automatic resources & mod management
+      # Automatic resources, updates & mod management
+      HORIZON_AUTO_UPDATE: "true"
+      HORIZON_MC_VERSION: "26.3"
       HORIZON_AUTO_DOWNLOAD_RESOURCES: "true"
       HORIZON_AUTO_ENABLE_MODS: "true"
       # Install mods by ID from https://github.com/horizon-rust/horizon-mods (e.g. "clumps,server_flags")

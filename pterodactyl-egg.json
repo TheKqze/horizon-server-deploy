@@ -40,12 +40,32 @@
         },
         {
             "name": "Horizon release",
-            "description": "The official Horizon release to install: nightly (newest signed Nightly from dl.playhorizon.dev) or a listed release tag. Read at install and reinstall only.",
+            "description": "The official Horizon release to install: nightly (newest signed Nightly from dl.playhorizon.dev) or a listed release tag.",
             "env_variable": "HORIZON_VERSION",
             "default_value": "nightly",
             "user_viewable": true,
             "user_editable": true,
             "rules": "required|string|max:64",
+            "field_type": "text"
+        },
+        {
+            "name": "Auto-update binaries on start",
+            "description": "true checks dl.playhorizon.dev on every startup (when HORIZON_VERSION is nightly/latest) and updates ./horizon/ automatically if a newer signed Nightly is available.",
+            "env_variable": "HORIZON_AUTO_UPDATE",
+            "default_value": "true",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|in:true,false",
+            "field_type": "text"
+        },
+        {
+            "name": "Minecraft resources version",
+            "description": "Prepared Minecraft version folder/archive to download into resources/ (e.g. 26.3 or 26.4.1).",
+            "env_variable": "HORIZON_MC_VERSION",
+            "default_value": "26.3",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:16",
             "field_type": "text"
         },
         {

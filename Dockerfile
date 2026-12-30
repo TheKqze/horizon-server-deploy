@@ -49,16 +49,17 @@ cd /data
 # Link preinstalled binaries so horizon-start.sh finds ./horizon/horizon-server
 ln -sfn /opt/horizon /data/horizon
 
-# Optionally download prepared Minecraft 26.3 resources if not mounted/present
+# Optionally download prepared Minecraft resources if not mounted/present
 mkdir -p /data/resources
 if [ "${HORIZON_AUTO_DOWNLOAD_RESOURCES:-true}" = "true" ]; then
   if [ ! -f /data/resources/registries.json ] || [ ! -f /data/resources/horizon-data.bin ]; then
     REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
     RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
-    RES_URL="https://github.com/$REPO/releases/download/$RES_TAG/horizon-resources-26.3.tar.gz"
-    echo "==> Downloading prepared Minecraft 26.3 resources from $REPO@$RES_TAG..."
+    MC_VERSION="${HORIZON_MC_VERSION:-26.3}"
+    RES_URL="https://github.com/$REPO/releases/download/$RES_TAG/horizon-resources-${MC_VERSION}.tar.gz"
+    echo "==> Downloading prepared Minecraft $MC_VERSION resources from $REPO@$RES_TAG..."
     if ! curl -fL --progress-bar "$RES_URL" | tar -xz -C /data/resources; then
-      echo "Warning: Could not download resources automatically. Mount prepared 26.3 files to /data/resources." >&2
+      echo "Warning: Could not download resources automatically. Mount prepared $MC_VERSION files to /data/resources." >&2
     fi
   fi
 fi

@@ -8,6 +8,46 @@ cd "$(dirname "$0")" || exit 1
 
 export HORIZON_NO_AUDIO="${HORIZON_NO_AUDIO:-1}"
 
+# Optional: auto-update Horizon server binaries on startup when HORIZON_AUTO_UPDATE=true
+if [ "${HORIZON_AUTO_UPDATE:-true}" = "true" ] && [ "${HORIZON_BINARY_SOURCE:-official}" = "official" ]; then
+  want_ver="${HORIZON_VERSION:-nightly}"
+  if [ "$want_ver" = "nightly" ] || [ "$want_ver" = "latest" ]; then
+    if [ -L "./horizon" ] && [ ! -w "$(readlink -f ./horizon 2>/dev/null || echo ./horizon)" ]; then
+      : # Read-only image binaries (Docker); update by rebuilding/pulling the image
+    elif command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+      cur_ver=""
+      [ -f "./horizon/.horizon-version" ] && cur_ver=$(cat "./horizon/.horizon-version" 2>/dev/null || true)
+      latest_tag=$(curl -fsSL --max-time 10 "https://dl.playhorizon.dev/dist/releases.json" 2>/dev/null \
+        | sed -n 's/^  "payload": "\([A-Za-z0-9+/=]*\)",*$/\1/p' \
+        | openssl base64 -d -A 2>/dev/null \
+        | awk '
+            function val(l) { sub(/^[^:]*: "/, "", l); sub(/".*/, "", l); return l }
+            /^  "/ { top = $0; sub(/^  "/, "", top); sub(/".*/, "", top) }
+            top != "tags" { next }
+            /^    [{]/ { tag = ""; has_srv = 0 }
+            /^      "tag": "/ { tag = val($0) }
+            /"name": "horizon-server-linux-x86_64\.tar\.gz"/ { has_srv = 1 }
+            /^    [}]/ {
+              if (has_srv && tag ~ /^nightly-[0-9-]+-[0-9a-f]+$/ && substr(tag, 9, 10) >= best) {
+                best = substr(tag, 9, 10); best_tag = tag
+              }
+            }
+            END { print best_tag }
+          ' 2>/dev/null || true)
+      if [ -n "$latest_tag" ] && [ "$latest_tag" != "$cur_ver" ]; then
+        echo "==> New Horizon Nightly detected ($latest_tag, current: ${cur_ver:-unknown}). Updating..."
+        REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
+        if HORIZON_INSTALL_DIR="$(pwd)" HORIZON_VERSION="$latest_tag" \
+          curl -fsSL "https://raw.githubusercontent.com/$REPO/main/install.sh?t=$(date +%s)" | bash; then
+          echo "==> Updated Horizon to $latest_tag!"
+        else
+          echo "Warning: Auto-update failed; continuing with existing binaries." >&2
+        fi
+      fi
+    fi
+  fi
+fi
+
 # Performance tuning env vars (normalize Pterodactyl true/false to Horizon's expected values)
 case "${HORIZON_LOW_MEMORY:-false}" in
   true|1) export MIMALLOC_ALLOW_THP="${MIMALLOC_ALLOW_THP:-0}" ;;

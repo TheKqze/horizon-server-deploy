@@ -11,10 +11,11 @@ TAG="${HORIZON_VERSION:-nightly}"
 [ -n "$TAG" ] || TAG=nightly
 BINARY_SOURCE="${HORIZON_BINARY_SOURCE:-official}"
 RES_TAG="${HORIZON_RESOURCES_TAG:-nightly}"
+MC_VERSION="${HORIZON_MC_VERSION:-26.3}"
 
 INSTALLERS="https://dl.playhorizon.dev/install/install.sh https://raw.githubusercontent.com/horizon-rust/horizon/main/packaging/server/install.sh"
 BIN_ASSET="horizon-server-linux-x86_64.tar.gz"
-RES_ASSET="horizon-resources-26.3.tar.gz"
+RES_ASSET="horizon-resources-${MC_VERSION}.tar.gz"
 
 die() { echo "horizon install: $*" >&2; exit 1; }
 
@@ -52,11 +53,13 @@ if [ "$BINARY_SOURCE" = "official" ]; then
   sed -i "s|TMP=\$(mktemp -d)|TMP=\"$TMP/up\"; mkdir -p \"\$TMP\"|" "$TMP/upstream-install.sh"
   sh "$TMP/upstream-install.sh" --version "$TAG" --dir "$TMP/inst" --bin "$TMP/bin"
   RELEASE=$(cd -P "$TMP/inst/current" && pwd)
+  RESOLVED_TAG=$(basename "$RELEASE")
   [ -x "$RELEASE/horizon-server" ] || die "official release holds no horizon-server"
 
   # Replace only the program binaries; keep server.toml, worlds, mods and resources/.
   rm -rf "$RELEASE/.local" "$DIR/horizon"
   mv "$RELEASE" "$DIR/horizon"
+  printf '%s\n' "$RESOLVED_TAG" > "$DIR/horizon/.horizon-version"
   chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" "$DIR/horizon/horizon-client" 2>/dev/null || true
 else
   echo "==> [1/3] Downloading Horizon server binaries ($TAG) from $REPO..."
@@ -66,18 +69,19 @@ else
 
   rm -rf "$DIR/horizon"
   mv "$TMP/x" "$DIR/horizon"
+  printf '%s\n' "$TAG" > "$DIR/horizon/.horizon-version"
   chmod +x "$DIR/horizon/horizon-server" "$DIR/horizon/horizon-engine" 2>/dev/null || true
 fi
 
 RES_BASE_URL="https://github.com/$REPO/releases/download/$RES_TAG"
 mkdir -p "$DIR/resources"
 if [ ! -f "$DIR/resources/registries.json" ] || [ ! -f "$DIR/resources/horizon-data.bin" ]; then
-  echo "==> [2/3] Downloading prepared Minecraft 26.3 resources ($RES_ASSET from $REPO@$RES_TAG)..."
+  echo "==> [2/3] Downloading prepared Minecraft $MC_VERSION resources ($RES_ASSET from $REPO@$RES_TAG)..."
   if ! curl -fL --progress-bar "$RES_BASE_URL/$RES_ASSET" | tar -xz -C "$DIR/resources"; then
-    echo "Warning: Could not download $RES_ASSET automatically. Upload prepared 26.3 files to resources/ manually." >&2
+    echo "Warning: Could not download $RES_ASSET automatically. Upload prepared $MC_VERSION files to resources/ manually." >&2
   fi
 else
-  echo "==> [2/3] Prepared Minecraft 26.3 resources already present in $DIR/resources, skipping download."
+  echo "==> [2/3] Prepared Minecraft $MC_VERSION resources already present in $DIR/resources, skipping download."
 fi
 
 echo "==> [3/3] Writing horizon-start.sh and preparing horizon-mods/..."
@@ -94,6 +98,46 @@ cat > "$DIR/horizon-start.sh" <<'START'
 cd "$(dirname "$0")" || exit 1
 
 export HORIZON_NO_AUDIO="${HORIZON_NO_AUDIO:-1}"
+
+# Optional: auto-update Horizon server binaries on startup when HORIZON_AUTO_UPDATE=true
+if [ "${HORIZON_AUTO_UPDATE:-true}" = "true" ] && [ "${HORIZON_BINARY_SOURCE:-official}" = "official" ]; then
+  want_ver="${HORIZON_VERSION:-nightly}"
+  if [ "$want_ver" = "nightly" ] || [ "$want_ver" = "latest" ]; then
+    if [ -L "./horizon" ] && [ ! -w "$(readlink -f ./horizon 2>/dev/null || echo ./horizon)" ]; then
+      : # Read-only image binaries (Docker); update by rebuilding/pulling the image
+    elif command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+      cur_ver=""
+      [ -f "./horizon/.horizon-version" ] && cur_ver=$(cat "./horizon/.horizon-version" 2>/dev/null || true)
+      latest_tag=$(curl -fsSL --max-time 10 "https://dl.playhorizon.dev/dist/releases.json" 2>/dev/null \
+        | sed -n 's/^  "payload": "\([A-Za-z0-9+/=]*\)",*$/\1/p' \
+        | openssl base64 -d -A 2>/dev/null \
+        | awk '
+            function val(l) { sub(/^[^:]*: "/, "", l); sub(/".*/, "", l); return l }
+            /^  "/ { top = $0; sub(/^  "/, "", top); sub(/".*/, "", top) }
+            top != "tags" { next }
+            /^    [{]/ { tag = ""; has_srv = 0 }
+            /^      "tag": "/ { tag = val($0) }
+            /"name": "horizon-server-linux-x86_64\.tar\.gz"/ { has_srv = 1 }
+            /^    [}]/ {
+              if (has_srv && tag ~ /^nightly-[0-9-]+-[0-9a-f]+$/ && substr(tag, 9, 10) >= best) {
+                best = substr(tag, 9, 10); best_tag = tag
+              }
+            }
+            END { print best_tag }
+          ' 2>/dev/null || true)
+      if [ -n "$latest_tag" ] && [ "$latest_tag" != "$cur_ver" ]; then
+        echo "==> New Horizon Nightly detected ($latest_tag, current: ${cur_ver:-unknown}). Updating..."
+        REPO="${HORIZON_DEPLOY_REPO:-TheKqze/horizon-server-deploy}"
+        if HORIZON_INSTALL_DIR="$(pwd)" HORIZON_VERSION="$latest_tag" \
+          curl -fsSL "https://raw.githubusercontent.com/$REPO/main/install.sh?t=$(date +%s)" | bash; then
+          echo "==> Updated Horizon to $latest_tag!"
+        else
+          echo "Warning: Auto-update failed; continuing with existing binaries." >&2
+        fi
+      fi
+    fi
+  fi
+fi
 
 # Performance tuning env vars (normalize Pterodactyl true/false to Horizon's expected values)
 case "${HORIZON_LOW_MEMORY:-false}" in

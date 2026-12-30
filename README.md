@@ -39,8 +39,9 @@ HORIZON_EULA=true SERVER_PORT=25565 sh ./horizon-start.sh
 3. Startup Command: `sh ./horizon-start.sh`
 4. Al crear o reinstalar cualquier servidor con este Egg:
    - Valida `HORIZON_VERSION` e instala los binarios oficiales firmados de `horizon-rust/horizon` en `./horizon/` (instalando `openssl` si falta en el contenedor instalador).
-   - Descarga automáticamente `horizon-resources-26.3.tar.gz` en `./resources/` (si aún no existen).
+   - Descarga automáticamente `horizon-resources-${HORIZON_MC_VERSION}.tar.gz` (por defecto `26.3`) en `./resources/` (si aún no existen).
    - Genera `./horizon-start.sh` y configura `server.toml` en el primer arranque.
+   - Si `HORIZON_AUTO_UPDATE=true` (activado por defecto cuando `HORIZON_VERSION=nightly`), en cada reinicio comprueba `dl.playhorizon.dev` y actualiza `./horizon/` automáticamente cuando sale una nueva Nightly firmada.
 
 ---
 
@@ -65,6 +66,8 @@ Las siguientes opciones de `horizon-rust/horizon` ya están expuestas como varia
 
 | Variable (Panel / Env) | Equivalente en `server.toml` | Descripción |
 |---|---|---|
+| `HORIZON_AUTO_UPDATE` | `horizon-start.sh` | Si es `true` (por defecto) y `HORIZON_VERSION=nightly`, verifica `dl.playhorizon.dev` en cada arranque y actualiza `./horizon/` automáticamente. |
+| `HORIZON_MC_VERSION` | `install.sh` / `pack-resources.sh` | Versión de los recursos preparados de Minecraft (`26.3` por defecto, o `26.4.1` cuando uses recursos de `26.4.1`). |
 | `HORIZON_LOW_MEMORY=true` | `[engine] low_memory = true` | Activa `MIMALLOC_ALLOW_THP=0` para desactivar *transparent huge pages* y ahorrar ~60–190 MB de RAM en contenedores/VPS pequeños. |
 | `HORIZON_PARALLEL_TICK=true` | `[engine] parallel_tick = true` | Paraleliza fases del tick (incluido *natural mob spawning*) hasta en 8 hilos auxiliares. |
 | `HORIZON_DAB=true` | `[entities] dab = true` | Activa **Dynamic Activation of Brain** (estilo Pufferfish) para reducir la frecuencia de IA en mobs lejanos. Ajustable con `HORIZON_DAB_START_DISTANCE` (12), `HORIZON_DAB_MAX_TICK_FREQ` (20) y `HORIZON_DAB_ACTIVATION_DIST_MOD` (8). |
@@ -114,6 +117,11 @@ Funcionan igual que en un servidor estándar de Minecraft: colócalos dentro de 
 ---
 
 ## 6. Cómo recompilar o actualizar los paquetes manualmente
+
+### Auto-actualización en GitHub (SDK y `skin_restorer.hmod`)
+El workflow [`.github/workflows/auto-update-horizon.yml`](./.github/workflows/auto-update-horizon.yml) se ejecuta cada 6 horas (y manualmente con `workflow_dispatch`):
+1. Consulta el último Nightly firmado en `dl.playhorizon.dev/dist/releases.json`.
+2. Si el commit cambió, actualiza automáticamente `mods/skin-restorer/Cargo.toml`, recompila `skin_restorer.hmod`, hace commit/push a `main` y lo sube al Release `nightly`.
 
 ### Compilar binarios desde el código fuente (`horizon-rust/horizon`)
 Solo necesario si deseas construir un binario personalizado o usar `HORIZON_BINARY_SOURCE=deploy`. Usa un contenedor temporal `rust:bookworm` para no ensuciar el sistema host:

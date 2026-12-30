@@ -1,0 +1,115 @@
+name: Auto-Update Horizon SDK & Skin Restorer
+
+on:
+  schedule:
+    # Check every 6 hours for a new signed Horizon Nightly on dl.playhorizon.dev
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-and-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout horizon-server-deploy
+        uses: actions/checkout@v4
+
+      - name: Check latest signed Nightly on dl.playhorizon.dev
+        id: check
+        run: |
+          set -euo pipefail
+          LATEST_TAG=$(curl -fsSL "https://dl.playhorizon.dev/dist/releases.json" \
+            | python3 -c '
+          import sys, json, base64, re
+          env = json.load(sys.stdin)
+          payload = json.loads(base64.b64decode(env["payload"]).decode())
+          best_date, best_tag = "", ""
+          for entry in payload.get("tags", []):
+              tag = entry.get("tag", "")
+              m = re.match(r"^nightly-(\d{4}-\d{2}-\d{2})-([0-9a-f]+)$", tag)
+              if not m:
+                  continue
+              has_srv = any(f.get("name") == "horizon-server-linux-x86_64.tar.gz" for f in entry.get("files", []))
+              if has_srv and m.group(1) >= best_date:
+                  best_date, best_tag = m.group(1), tag
+          print(best_tag)
+          ')
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "Could not resolve latest Nightly tag from dl.playhorizon.dev" >&2
+            exit 1
+          fi
+
+          SHORT_SHA="${LATEST_TAG##*-}"
+          FULL_SHA=$(curl -fsSL "https://api.github.com/repos/horizon-rust/horizon/commits/${SHORT_SHA}" \
+            | python3 -c 'import sys, json; print(json.load(sys.stdin)["sha"])')
+
+          CURRENT_SHA=$(sed -n 's/^sdk = "\([0-9a-f]*\)"/\1/p' mods/skin-restorer/Cargo.toml | head -n 1)
+
+          echo "latest_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "full_sha=$FULL_SHA" >> "$GITHUB_OUTPUT"
+          echo "current_sha=$CURRENT_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ "$FULL_SHA" != "$CURRENT_SHA" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "New Nightly detected: $LATEST_TAG ($FULL_SHA) vs current ($CURRENT_SHA)"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date at $LATEST_TAG ($CURRENT_SHA)"
+          fi
+
+      - name: Update mods/skin-restorer/Cargo.toml
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          python3 -c '
+          from pathlib import Path
+          import re, os
+          p = Path("mods/skin-restorer/Cargo.toml")
+          text = p.read_text()
+          tag = os.environ["LATEST_TAG"]
+          full_sha = os.environ["FULL_SHA"]
+          text = re.sub(r"^# Pinned exact-build Mod SDK .*", f"# Pinned exact-build Mod SDK ({tag})", text, flags=re.M)
+          text = re.sub(r"^sdk = \"[0-9a-f]+\"", f"sdk = \"{full_sha}\"", text, flags=re.M)
+          p.write_text(text)
+          '
+        env:
+          LATEST_TAG: ${{ steps.check.outputs.latest_tag }}
+          FULL_SHA: ${{ steps.check.outputs.full_sha }}
+
+      - name: Install Rust toolchain
+        if: steps.check.outputs.changed == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install cargo-horizon-mod
+        if: steps.check.outputs.changed == 'true'
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon cargo-horizon-mod
+
+      - name: Build and check skin_restorer.hmod
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          cd mods/skin-restorer
+          cargo horizon-mod build --wasm
+          cargo horizon-mod check target/horizon-mod/skin_restorer.hmod
+
+      - name: Commit and push updated Cargo.toml
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add mods/skin-restorer/Cargo.toml
+          git commit -m "chore(auto-update): bump skin-restorer SDK to ${{ steps.check.outputs.latest_tag }}"
+          git push
+
+      - name: Attach updated skin_restorer.hmod to nightly release
+        if: steps.check.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          files: mods/skin-restorer/target/horizon-mod/skin_restorer.hmod
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
