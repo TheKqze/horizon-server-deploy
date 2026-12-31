@@ -7,9 +7,9 @@ publish = false
 [dependencies]
 horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 
-# Pinned exact-build Mod SDK (Nightly 2026-12-06 · 11cd443)
+# Pinned exact-build Mod SDK (nightly-2026-12-30-66610a2)
 [package.metadata.horizon]
-sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+sdk = "66610a21ef0f07dd79a9c333f58d96a10c3b4186"
 
 # A mod is its own project, not a member of the game's workspace.
 [workspace]
